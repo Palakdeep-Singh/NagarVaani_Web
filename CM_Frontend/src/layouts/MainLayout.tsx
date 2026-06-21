@@ -22,6 +22,7 @@ const NAV_GROUPS = [
     title: 'Command',
     items: [
       { id: 'Overview',    label: 'Grievance Overview',  icon: LayoutDashboard, roles: ['Chief Minister','District Magistrate','Department Head'] },
+      { id: 'CitizenDashboard', label: 'Citizen Dashboard', icon: Users2, roles: ['Chief Minister','District Magistrate','Department Head'] },
       { id: 'OfficerWorkspace', label: 'Officer Workspace', icon: ShieldCheck,     roles: ['Department Head'] },
       { id: 'DistrictMinistry', label: 'District Ministry', icon: Building,        roles: ['District Magistrate'] },
       { id: 'Analytics',  label: 'Analytics & Trends',  icon: BarChart2,        roles: ['Chief Minister','District Magistrate','Department Head'] },

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useStore } from '../context/Store';
 import { ShieldCheck, Lock, User, Eye, EyeOff, AlertCircle, Zap } from 'lucide-react';
 
-export const Login: React.FC = () => {
+export const Login: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
   const { loginUser } = useStore();
   const [username, setUsername]   = useState('');
   const [password, setPassword]   = useState('');
@@ -88,7 +88,25 @@ export const Login: React.FC = () => {
         <span className="login-govbar-right">Classification: RESTRICTED · {today}</span>
       </div>
 
-      <div className="login-main">
+      <div className="login-main" style={{ position: 'relative' }}>
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            style={{
+              position: 'absolute', top: 20, left: 40,
+              display: 'flex', alignItems: 'center', gap: 6,
+              background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.2)',
+              borderRadius: 20, padding: '8px 16px', color: '#fff',
+              fontSize: 13, fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s',
+              zIndex: 10
+            }}
+            onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.2)'}
+            onMouseLeave={e => e.currentTarget.style.background = 'rgba(255,255,255,0.1)'}
+          >
+            <span style={{ fontSize: 16 }}>←</span> Home Page
+          </button>
+        )}
         <div className="login-box fade-in">
 
           <div className="login-header">
@@ -274,6 +292,21 @@ export const Login: React.FC = () => {
               ))}
             </div>
           </div>
+
+          {onBack && (
+            <div style={{ textAlign: 'center', marginTop: 12 }}>
+              <button
+                type="button"
+                onClick={onBack}
+                style={{
+                  background: 'none', border: 'none', color: '#F59E0B',
+                  fontSize: 12, fontWeight: 700, cursor: 'pointer', textDecoration: 'underline'
+                }}
+              >
+                ← Back to Home Page
+              </button>
+            </div>
+          )}
 
           <div className="login-footer mt-6">
             NagarVaani v2.0 · National Informatics Centre (NIC)<br />

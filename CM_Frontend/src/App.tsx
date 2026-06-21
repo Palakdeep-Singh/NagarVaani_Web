@@ -21,19 +21,46 @@ import { Login } from './views/Login';
 import { KnowledgeGraph } from './views/KnowledgeGraph';
 import { OfficerWorkspace } from './views/OfficerWorkspace';
 import { DistrictMinistryDashboard } from './views/DistrictMinistryDashboard';
+import LandingPage from './views/LandingPage';
+import { CitizenDashboard } from './views/CitizenDashboard';
+import UserApp from './views/citizen_portal/UserApp';
+import { AuthProvider } from './views/citizen_portal/mockHelpers';
 
 
 const DashboardContent: React.FC = () => {
   const { activeTab, currentUser } = useStore();
+  const [showLogin, setShowLogin] = React.useState(false);
+  const [portalView, setPortalView] = React.useState<'landing' | 'citizen'>('landing');
 
   if (!currentUser) {
-    return <Login />;
+    if (portalView === 'citizen') {
+      return (
+        <AuthProvider onLogout={() => setPortalView('landing')}>
+          <UserApp />
+        </AuthProvider>
+      );
+    }
+    if (showLogin) {
+      return <Login onBack={() => { setShowLogin(false); setPortalView('landing'); }} />;
+    }
+    return (
+      <LandingPage
+        onCitizen={() => {
+          setPortalView('citizen');
+        }}
+        onAdmin={() => {
+          setShowLogin(true);
+        }}
+      />
+    );
   }
 
   const renderActiveView = () => {
     switch (activeTab) {
       case 'Overview':
         return <Overview />;
+      case 'CitizenDashboard':
+        return <CitizenDashboard />;
       case 'Analytics':
         return <Analytics />;
       case 'KnowledgeGraph':
