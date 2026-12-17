@@ -10,6 +10,7 @@
  *  - Added proper SLA due_at assignment on complaint creation
  */
 import express from 'express';
+import { broadcastComplaintById } from '../realtime/hub.js';
 import { protect } from '../middleware/auth.middleware.js';
 import { supabase } from '../config/supabase.js';
 import { decryptUserFields } from '../utils/crypto.js';
@@ -94,6 +95,7 @@ router.post('/', protect, async (req, res) => {
       link: 'p-complaints',
     });
 
+    broadcastComplaintById(complaint.id, 'complaint:new'); // live to dashboards
     res.json(complaint);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -252,6 +254,7 @@ router.patch('/admin/:id', protect, async (req, res) => {
       });
     }
 
+    broadcastComplaintById(req.params.id, 'complaint:updated'); // live to dashboards
     res.json(upData);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });

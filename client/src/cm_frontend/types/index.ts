@@ -12,18 +12,8 @@ export type ComplaintStatus = 'Pending' | 'Active' | 'Resolved' | 'Escalated';
 
 export type ComplaintPriority = 'Low' | 'Medium' | 'High' | 'Emergency';
 
-export type DistrictName =
-  | 'New Delhi'
-  | 'North Delhi'
-  | 'North West Delhi'
-  | 'West Delhi'
-  | 'South West Delhi'
-  | 'South Delhi'
-  | 'South East Delhi'
-  | 'Central Delhi'
-  | 'East Delhi'
-  | 'Shahdara'
-  | 'North East Delhi';
+// Any district name. The live database spans many states; the Delhi demo set is a subset.
+export type DistrictName = string;
 
 export interface TimelineEvent {
   date: string;
@@ -46,6 +36,12 @@ export interface Complaint {
   dateFiled: string;
   timeline: TimelineEvent[];
   ward?: string;
+  // present on live (database-backed) complaints
+  dbId?: string;
+  state?: string;
+  dueAt?: string | null;
+  resolvedAt?: string | null;
+  location?: string;
 }
 
 export interface Project {

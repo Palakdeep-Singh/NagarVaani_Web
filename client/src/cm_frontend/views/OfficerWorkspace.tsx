@@ -5,13 +5,9 @@ import { FileText, Phone, Video, Users, CheckSquare, Upload, AlertTriangle, Chec
 import { useCall } from '../context/CallContext';
 import type { ComplaintStatus } from '../types';
 
-const DISTRICTS = [
-  'Central Delhi', 'East Delhi', 'New Delhi', 'North Delhi', 'North East Delhi', 'North West Delhi',
-  'Shahdara', 'South Delhi', 'South East Delhi', 'South West Delhi', 'West Delhi'
-];
-
 export const OfficerWorkspace: React.FC = () => {
-  const { complaints, currentUser, updateComplaintStatus } = useStore();
+  const { complaints, currentUser, updateComplaintStatus, districtList } = useStore();
+  const DISTRICTS = districtList.slice(0, 80);
   const { startCall, callState } = useCall();
   const [remarkInput, setRemarkInput] = useState<Record<string, string>>({});
   const [filterStatus, setFilterStatus] = useState<string>('All');

@@ -26,7 +26,12 @@ export function attachCallSignaling(httpServer) {
       credentials: true,
     },
   });
+  registerCallHandlers(io);
+  return io;
+}
 
+/** Register call-signalling handlers on an existing Socket.IO server. */
+export function registerCallHandlers(io) {
   io.on('connection', (socket) => {
     console.log(`🔌 [call] socket connected: ${socket.id}`);
 
@@ -61,5 +66,4 @@ export function attachCallSignaling(httpServer) {
     });
   });
 
-  return io;
 }

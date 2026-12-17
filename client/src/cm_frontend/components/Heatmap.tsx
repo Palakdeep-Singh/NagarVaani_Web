@@ -3,29 +3,9 @@ import { useStore } from '../context/Store';
 import type { DistrictName } from '../types';
 import { Activity } from 'lucide-react';
 
-interface DistrictCardInfo {
-  name: DistrictName;
-  gridArea: string; 
-  x: number;
-  y: number;
-}
-
-const DELHI_DISTRICTS_MAP: DistrictCardInfo[] = [
-  { name: 'North West Delhi', gridArea: 'row-1 col-1', x: 1, y: 1 },
-  { name: 'North Delhi', gridArea: 'row-1 col-2', x: 2, y: 1 },
-  { name: 'North East Delhi', gridArea: 'row-1 col-3', x: 3, y: 1 },
-  { name: 'Shahdara', gridArea: 'row-1 col-4', x: 4, y: 1 },
-  { name: 'West Delhi', gridArea: 'row-2 col-1', x: 1, y: 2 },
-  { name: 'Central Delhi', gridArea: 'row-2 col-2', x: 2, y: 2 },
-  { name: 'East Delhi', gridArea: 'row-2 col-3', x: 3, y: 2 },
-  { name: 'South West Delhi', gridArea: 'row-3 col-1', x: 1, y: 3 },
-  { name: 'New Delhi', gridArea: 'row-3 col-2', x: 2, y: 3 },
-  { name: 'South East Delhi', gridArea: 'row-3 col-3', x: 3, y: 3 },
-  { name: 'South Delhi', gridArea: 'row-4 col-2', x: 2, y: 4 }
-];
-
 export const Heatmap: React.FC = () => {
-  const { complaints, setActiveDistrict, setActiveTab, setActiveRole } = useStore();
+  const { complaints, setActiveDistrict, setActiveTab, setActiveRole, districtList } = useStore();
+  const cards = districtList.slice(0, 24).map((name) => ({ name }));
   const [metric, setMetric] = useState<'volume' | 'score'>('volume');
 
   const getDistrictStats = (districtName: DistrictName) => {
@@ -59,10 +39,10 @@ export const Heatmap: React.FC = () => {
         <div>
           <h3 className="text-base font-extrabold text-slate-800 flex items-center gap-2">
             <Activity className="h-5 w-5 text-indigo-600" />
-            Delhi State District Analyser & Grid Map
+            District Analyser & Grid Map
           </h3>
           <p className="text-sm text-slate-500 mt-1">
-            Topological layout of Delhi's 11 administrative zones with weighted performance indicators. Click any card to drill down.
+            Live performance of the busiest districts in the grievance database, with weighted indicators. Click any card to drill down.
           </p>
         </div>
         <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
@@ -109,7 +89,7 @@ export const Heatmap: React.FC = () => {
         
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(11,61,98,0.03),rgba(255,255,255,0))]" />
 
-        {DELHI_DISTRICTS_MAP.map((card) => {
+        {cards.map((card) => {
           const stats = getDistrictStats(card.name);
           const colors = getHealthColors(stats.score);
           const resPct = stats.total > 0 ? Math.round((stats.resolved / stats.total) * 100) : 100;
@@ -129,7 +109,7 @@ export const Heatmap: React.FC = () => {
               <div className="flex justify-between items-start gap-2 mb-3">
                 <div className="flex-1 min-w-0">
                   <span className="text-[9px] uppercase font-bold tracking-wider text-slate-400">
-                    Grid ({card.x}, {card.y})
+                    District
                   </span>
                   <h4 className="text-xs font-extrabold text-slate-800 truncate mt-0.5 group-hover:translate-x-0.5 transition-transform">
                     {card.name}

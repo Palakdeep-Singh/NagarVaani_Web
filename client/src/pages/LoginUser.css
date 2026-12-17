@@ -1,0 +1,80 @@
+/* Citizen login — split screen (matches the CM login) */
+.cz-page { min-height: 100vh; display: grid; grid-template-columns: minmax(380px, 46%) 1fr; background: #fff; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; color: #0F172A; }
+:where(.cz-page) button { font-family: inherit; cursor: pointer; border: 0; background: none; }
+.cz-brand { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 32px; padding: 40px 48px 44px; color: #fff;
+  background: radial-gradient(900px 500px at 0% 0%, #F97316 0%, #C2410C 38%, #1E3A8A 100%); overflow: hidden; }
+.cz-brand::after { content: ''; position: absolute; right: -120px; bottom: -120px; width: 420px; height: 420px; border-radius: 50%; border: 56px solid rgba(255,255,255,0.07); pointer-events: none; }
+.cz-brand-top { display: flex; align-items: center; gap: 14px; }
+.cz-brand-logo { width: 48px; height: 48px; border-radius: 12px; background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.3); display: flex; align-items: center; justify-content: center; }
+.cz-brand-name { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.01em; color: #fff; }
+.cz-brand-tag { font-size: 0.8rem; color: rgba(255,255,255,0.88); }
+.cz-hero { font-size: 2.2rem; line-height: 1.2; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 14px; max-width: 460px; color: #fff; }
+.cz-hero-sub { font-size: 1rem; line-height: 1.65; color: rgba(255,255,255,0.9); max-width: 460px; margin: 0 0 26px; }
+.cz-points { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.cz-points li { display: flex; align-items: center; gap: 12px; font-size: 0.92rem; color: #fff; }
+.cz-points li span { width: 30px; height: 30px; border-radius: 8px; background: rgba(255,255,255,0.16); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.cz-brand-foot { position: relative; z-index: 1; font-size: 0.75rem; color: rgba(255,255,255,0.8); }
+.cz-tricolor { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: linear-gradient(to right, #FF9933 33.3%, #FFFFFF 33.3% 66.6%, #138808 66.6%); }
+
+.cz-panel { position: relative; display: flex; align-items: center; justify-content: center; padding: 56px 32px; background: #F8FAFC; }
+.cz-back { position: absolute; top: 22px; left: 26px; font-size: 0.85rem; font-weight: 600; color: #475569; padding: 8px 12px; border-radius: 8px; }
+.cz-back:hover { background: #E2E8F0; color: #0F172A; }
+.cz-wrap { width: 100%; max-width: 440px; }
+
+.cz-steps { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; font-size: 0.74rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.cz-step { color: #94A3B8; }
+.cz-step.on { color: #C2410C; }
+.cz-step.done { color: #15803D; }
+.cz-step-line { flex: 1; height: 2px; background: #E2E8F0; border-radius: 2px; }
+.cz-title { font-size: 1.75rem; font-weight: 800; margin: 0 0 6px; color: #0F172A; }
+.cz-sub { font-size: 0.92rem; color: #475569; margin: 0 0 22px; line-height: 1.5; }
+.cz-sub strong { color: #0F172A; }
+
+.cz-label { display: block; font-size: 0.8rem; font-weight: 600; color: #334155; margin: 0 0 6px; }
+.cz-input { width: 100%; padding: 13px 14px; font-size: 0.95rem; color: #0F172A; background: #fff; border: 1.5px solid #CBD5E1; border-radius: 10px; outline: none; transition: border-color .15s, box-shadow .15s; font-family: inherit; }
+.cz-input::placeholder { color: #94A3B8; }
+.cz-input:focus { border-color: #EA580C; box-shadow: 0 0 0 3px rgba(234,88,12,.18); }
+.cz-phone { display: flex; align-items: stretch; margin-bottom: 16px; }
+.cz-prefix { display: inline-flex; align-items: center; padding: 0 14px; font-size: 0.92rem; font-weight: 600; color: #334155; background: #F1F5F9; border: 1.5px solid #CBD5E1; border-right: 0; border-radius: 10px 0 0 10px; white-space: nowrap; }
+.cz-phone .cz-input { border-radius: 0 10px 10px 0; }
+.cz-otp { text-align: center; font-size: 1.4rem; letter-spacing: .5em; font-weight: 700; margin-bottom: 16px; }
+.cz-submit { width: 100%; padding: 13px; font-size: 0.95rem; font-weight: 700; color: #fff; background: #EA580C; border-radius: 10px; box-shadow: 0 6px 16px rgba(234,88,12,.28); transition: background .15s; }
+.cz-submit:hover:not(:disabled) { background: #C2410C; }
+.cz-submit:disabled { background: #94A3B8; box-shadow: none; cursor: not-allowed; }
+
+.cz-error { display: flex; gap: 8px; align-items: flex-start; font-size: 0.83rem; color: #B91C1C; background: #FEF2F2; border: 1px solid #FECACA; border-radius: 10px; padding: 10px 12px; margin-bottom: 16px; }
+.cz-link { font-size: 0.82rem; font-weight: 700; color: #C2410C; text-decoration: underline; margin-left: 6px; }
+.cz-row { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; }
+.cz-row .cz-link { margin-left: 0; }
+.cz-muted { font-size: 0.75rem; color: #64748B; }
+
+.cz-dev { background: #F0FDF4; border: 1px solid #86EFAC; border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.84rem; color: #166534; }
+.cz-dev.warn { background: #FFFBEB; border-color: #FCD34D; color: #92400E; }
+.cz-dev-head { font-weight: 700; font-size: 0.74rem; margin-bottom: 4px; }
+.cz-dev-row { display: flex; justify-content: space-between; align-items: center; }
+.cz-dev-row strong { font-family: 'Courier New', monospace; font-size: 1rem; letter-spacing: 2px; }
+.cz-dev-row button { font-size: 0.74rem; font-weight: 700; padding: 3px 10px; border: 1px solid currentColor; border-radius: 6px; color: inherit; }
+
+.cz-mode { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; padding: 12px 14px; background: #fff; border: 1px solid #E2E8F0; border-radius: 12px; }
+.cz-mode-title { font-size: 0.8rem; font-weight: 700; color: #334155; }
+.cz-switch { position: relative; width: 40px; height: 22px; border-radius: 22px; background: #CBD5E1; transition: background .2s; flex-shrink: 0; }
+.cz-switch span { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: left .2s; }
+.cz-switch.on { background: #EA580C; }
+.cz-switch.on span { left: 21px; }
+
+.cz-dev-access { margin-top: 14px; padding: 12px 14px; border: 1px dashed #F59E0B; border-radius: 12px; background: #FFFBEB; }
+.cz-dev-access-title { font-size: 0.72rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #92400E; margin-bottom: 8px; text-align: center; }
+.cz-dev-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cz-dev-grid button { padding: 8px; font-size: 0.8rem; font-weight: 700; color: #92400E; background: #fff; border: 1.5px solid #FCD34D; border-radius: 8px; transition: background .15s; }
+.cz-dev-grid button:hover:not(:disabled) { background: #FEF3C7; }
+.cz-dev-grid button:disabled { opacity: .6; cursor: not-allowed; }
+.cz-officer { display: block; width: 100%; margin-top: 18px; padding: 12px; font-size: 0.85rem; font-weight: 600; color: #1D4ED8; background: #EFF6FF; border: 1px solid #BFDBFE !important; border-radius: 10px; }
+.cz-officer:hover { background: #DBEAFE; }
+
+@media (max-width: 900px) {
+  .cz-page { grid-template-columns: 1fr; }
+  .cz-brand { padding: 28px 24px 34px; gap: 20px; }
+  .cz-hero { font-size: 1.5rem; }
+  .cz-points, .cz-brand-foot { display: none; }
+  .cz-panel { padding: 56px 20px 32px; }
+}

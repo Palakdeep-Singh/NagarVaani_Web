@@ -22,7 +22,6 @@ const NAV_GROUPS = [
     title: 'Command',
     items: [
       { id: 'Overview',    label: 'Grievance Overview',  icon: LayoutDashboard, roles: ['Chief Minister','District Magistrate','Department Head'] },
-      { id: 'CitizenDashboard', label: 'Citizen Dashboard', icon: Users2, roles: ['Chief Minister','District Magistrate','Department Head'] },
       { id: 'OfficerWorkspace', label: 'Officer Workspace', icon: ShieldCheck,     roles: ['Department Head'] },
       { id: 'DistrictMinistry', label: 'District Ministry', icon: Building,        roles: ['District Magistrate'] },
       { id: 'Analytics',  label: 'Analytics & Trends',  icon: BarChart2,        roles: ['Chief Minister','District Magistrate','Department Head'] },
@@ -79,10 +78,11 @@ const ROLE_LABELS: Record<string, string> = {
 interface Props { children: React.ReactNode; }
 
 export const MainLayout: React.FC<Props> = ({ children }) => {
-  const { activeTab, setActiveTab, activeRole, activeDistrict, currentUser, logoutUser } = useStore();
+  const { activeTab, setActiveTab, activeRole, activeDistrict, currentUser, logoutUser, connection, notifications, refreshLive } = useStore();
   const [showNotif, setShowNotif]   = useState(false);
   const [showAI, setShowAI]         = useState(false);
-  const unreadCount = NOTIFICATIONS.filter(n => n.unread).length;
+  const shownNotifications = connection === 'live' ? notifications : NOTIFICATIONS;
+  const unreadCount = shownNotifications.filter(n => n.unread).length;
 
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     'Command': true,
@@ -191,7 +191,7 @@ export const MainLayout: React.FC<Props> = ({ children }) => {
             <button
               className="header-notif-btn"
               title="Refresh data"
-              onClick={() => window.location.reload()}
+              onClick={() => (connection === 'live' ? refreshLive() : window.location.reload())}
             >
               <RefreshCw size={17} />
             </button>
@@ -213,6 +213,18 @@ export const MainLayout: React.FC<Props> = ({ children }) => {
             >
               <BrainCircuit size={15} /> AI Assist
             </button>
+
+            {/* Connection status */}
+            <div
+              title={connection === 'live' ? 'Connected to the live grievance database' : connection === 'connecting' ? 'Connecting to server…' : 'Server not reachable — showing local demo data'}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.78rem', fontWeight: 700, padding: '6px 10px', borderRadius: 999,
+                color: connection === 'live' ? '#15803D' : connection === 'connecting' ? '#B45309' : '#64748B',
+                background: connection === 'live' ? '#F0FDF4' : connection === 'connecting' ? '#FFFBEB' : '#F1F5F9',
+                border: `1px solid ${connection === 'live' ? '#BBF7D0' : connection === 'connecting' ? '#FDE68A' : '#E2E8F0'}` }}
+            >
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: connection === 'live' ? '#16A34A' : connection === 'connecting' ? '#F59E0B' : '#94A3B8' }} />
+              {connection === 'live' ? 'Live' : connection === 'connecting' ? 'Connecting' : 'Demo data'}
+            </div>
 
             {/* Role chip */}
             <div className="header-role-chip">
@@ -238,7 +250,10 @@ export const MainLayout: React.FC<Props> = ({ children }) => {
                   <X size={14} />
                 </button>
               </div>
-              {NOTIFICATIONS.map(n => (
+              {shownNotifications.length === 0 && (
+                <div style={{ padding: '18px 16px', color: 'var(--text-muted)', fontSize: '0.84rem', textAlign: 'center' }}>No new alerts yet — new and updated grievances will appear here live.</div>
+              )}
+              {shownNotifications.map(n => (
                 <div key={n.id} className={`notif-item ${n.unread ? 'unread' : ''}`}>
                   <div className="notif-icon" style={{
                     background: n.type === 'critical' ? 'var(--status-escalated-bg)' : n.type === 'warning' ? 'var(--status-pending-bg)' : 'var(--status-active-bg)',

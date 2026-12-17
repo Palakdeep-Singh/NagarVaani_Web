@@ -89,7 +89,11 @@ export function paintNode(node: any, ctx: CanvasRenderingContext2D, gs: number, 
   ctx.fill();
 
   // Label
-  if (!isDimmed || isSel) {
+  // Declutter: officers/complaints only get labels once zoomed in, or when highlighted/selected
+  const t = node.type as string;
+  const minZoom = t === 'complaint' ? 2.2 : t === 'officer' ? 1.5 : 0;
+  const highlighted = !!opts.activeNodes && opts.activeNodes.has(node.id);
+  if ((!isDimmed || isSel) && (gs >= minZoom || isSel || highlighted)) {
     const lbl = (node.label as string) || '';
     const fz  = Math.max(7.5 / gs, 2);
     ctx.font      = `${isSel ? 700 : 500} ${fz}px "Inter","Segoe UI",sans-serif`;
