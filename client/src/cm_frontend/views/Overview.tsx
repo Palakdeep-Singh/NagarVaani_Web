@@ -187,12 +187,13 @@ export const Overview: React.FC = () => {
     .sort((a, b) => new Date(b.dateFiled).getTime() - new Date(a.dateFiled).getTime())
     .slice(0, 10);
 
-  const statusDist = STATUS_ORDER.map(s => ({
-    label: s,
-    count: filteredComplaints.filter(c => c.status === s).length,
-    pct: total > 0 ? Math.round((filteredComplaints.filter(c => c.status === s).length / total) * 100) : 0,
-    color: s === 'Pending' ? '#9B8030' : s === 'Active' ? 'var(--primary)' : s === 'Resolved' ? 'var(--primary-light)' : '#8B3A3A',
-  }));
+  const STATUS_COLORS: Record<string, string> = { Pending: '#F59E0B', Active: '#2563EB', Escalated: '#DC2626', Resolved: '#16A34A' };
+  const distTotal = filteredComplaints.length;
+  const statusDist = STATUS_ORDER.map(s => {
+    const count = filteredComplaints.filter(c => c.status === s).length;
+    const share = distTotal > 0 ? (count / distTotal) * 100 : 0;
+    return { label: s, count, share, pct: share > 0 && share < 1 ? '<1' : String(Math.round(share)), color: STATUS_COLORS[s] };
+  });
 
   const handleStatusUpdate = (id: string, status: string) => {
     updateComplaintStatus(id, status as any, remarkText || 'Status updated from CM Dashboard', currentUser?.username || 'Officer');
@@ -409,28 +410,64 @@ export const Overview: React.FC = () => {
       {/* Row 1: 60/40 Split */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 mb-6">
         {/* Grievance Status Distribution - 60% */}
-        <div className="lg:col-span-3 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
+        <div className="lg:col-span-3 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
           <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5 mb-1">
             <Activity size={14} className="text-indigo-600" />
             Grievance Status Distribution
           </h3>
-          <p className="text-[11px] text-slate-500 mb-6 font-medium">Breakdown across all complaint stages</p>
-          
-          <div className="flex-1 flex flex-col justify-center">
-            <div style={{ display: 'flex', height: 24, borderRadius: 8, overflow: 'hidden', marginBottom: 20 }}>
-              {statusDist.map(s => s.pct > 0 && (
-                <div key={s.label} style={{ width: `${s.pct}%`, background: s.color, transition: 'width 0.5s' }} title={`${s.label}: ${s.count}`} />
-              ))}
+          <p className="text-[11px] text-slate-500 mb-5 font-medium">
+            {distTotal.toLocaleString('en-IN')} grievances{filterStatus !== 'All' || filterPriority !== 'All' || filterDistrict !== 'All' || nlQuery.trim() ? ' (filtered)' : ''} · click a stage to list them
+          </p>
+
+          <div className="flex-1 flex flex-col sm:flex-row items-center gap-6 sm:gap-8">
+            {/* Donut */}
+            <div className="relative shrink-0" style={{ width: 168, height: 168 }}>
+              <svg viewBox="0 0 120 120" width="168" height="168" role="img" aria-label="Grievance status distribution">
+                <circle cx="60" cy="60" r="46" fill="none" stroke="#F1F5F9" strokeWidth="16" />
+                {(() => {
+                  const C = 2 * Math.PI * 46;
+                  let offset = 0;
+                  return statusDist.filter(d => d.count > 0).map(d => {
+                    const len = (d.share / 100) * C;
+                    const el = (
+                      <circle key={d.label} cx="60" cy="60" r="46" fill="none" stroke={d.color} strokeWidth="16"
+                        strokeDasharray={`${Math.max(len - 1.5, 0.5)} ${C}`} strokeDashoffset={-offset}
+                        transform="rotate(-90 60 60)" style={{ cursor: 'pointer', transition: 'stroke-dasharray .5s' }}
+                        onClick={() => drill(d.label)}>
+                        <title>{`${d.label}: ${d.count.toLocaleString('en-IN')} (${d.pct}%)`}</title>
+                      </circle>
+                    );
+                    offset += len;
+                    return el;
+                  });
+                })()}
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <div className="text-2xl font-extrabold text-slate-900 leading-none">{distTotal.toLocaleString('en-IN')}</div>
+                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-1">Total</div>
+              </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
-              {statusDist.map(s => (
-                <div key={s.label} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                  <div style={{ width: 12, height: 12, borderRadius: 3, background: s.color, flexShrink: 0, marginTop: 3 }} />
-                  <div>
-                    <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#111827', lineHeight: 1.2 }}>{s.count.toLocaleString('en-IN')}</div>
-                    <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{s.label} ({s.pct}%)</div>
+
+            {/* Legend with bars */}
+            <div className="flex-1 w-full min-w-0 space-y-3">
+              {statusDist.map(d => (
+                <button type="button" key={d.label} onClick={() => drill(d.label)}
+                  className="w-full text-left group rounded-lg p-1.5 -m-1.5 hover:bg-slate-50 transition-colors"
+                  style={{ background: 'transparent', border: 0, cursor: 'pointer' }}>
+                  <div className="flex items-center justify-between gap-3 mb-1.5">
+                    <span className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                      <span style={{ width: 10, height: 10, borderRadius: 3, background: d.color, display: 'inline-block' }} />
+                      {d.label}
+                    </span>
+                    <span className="text-xs text-slate-500 font-semibold tabular-nums">
+                      <strong className="text-slate-900 text-sm">{d.count.toLocaleString('en-IN')}</strong>
+                      <span className="ml-2">{d.pct}%</span>
+                    </span>
                   </div>
-                </div>
+                  <div style={{ height: 6, borderRadius: 999, background: '#F1F5F9', overflow: 'hidden' }}>
+                    <div style={{ width: `${d.share}%`, minWidth: d.count > 0 ? 4 : 0, height: '100%', background: d.color, borderRadius: 999, transition: 'width .5s' }} />
+                  </div>
+                </button>
               ))}
             </div>
           </div>
