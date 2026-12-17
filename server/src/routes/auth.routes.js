@@ -41,8 +41,20 @@ router.post('/otp/send', async (req, res) => {
     const { phone } = req.body;
     if (!/^[6-9]\d{9}$/.test(phone))
       return res.status(400).json({ error: 'Invalid phone number' });
-    const otp = await sendOTPService(phone);
-    res.json({ success: true, ...(otp && { otp }) });
+    const result = await sendOTPService(phone);
+    const isProd = process.env.NODE_ENV === 'production' && process.env.ALLOW_DEV_OTP_IN_PRODUCTION !== 'true';
+
+    // SMS provider failed (e.g. Twilio trial: unverified number). Never reveal the OTP in production.
+    if (result && typeof result === 'object') {
+      if (isProd) {
+        return res.status(502).json({
+          error: 'Could not send the SMS. If this is a Twilio trial account, the number must be verified in Twilio first.',
+          code: 'sms_failed',
+        });
+      }
+      return res.json({ success: true, is_fallback: true, error: String(result.error || ''), otp: String(result.otp) });
+    }
+    res.json({ success: true, ...(result && { otp: String(result) }) });
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message, code: err.code });
   }

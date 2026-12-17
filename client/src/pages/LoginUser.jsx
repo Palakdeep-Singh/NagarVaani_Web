@@ -103,10 +103,10 @@ export default function LoginUser({ onBack, onAdmin }) {
     try {
       const res = await API.post('/api/auth/otp/send', { phone });
       if (res.data.is_fallback) {
-        setTwilioError(res.data.error || 'Trial account restricted');
-        setDevOtp(res.data.otp);
+        setTwilioError(String(res.data.error || 'Trial account restricted'));
+        setDevOtp(String(res.data.otp || ''));
       } else if (res.data.otp) {
-        setDevOtp(res.data.otp);
+        setDevOtp(String(res.data.otp));
       }
       setStep('otp');
       setResendTimer(30);
