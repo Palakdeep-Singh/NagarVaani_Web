@@ -10,11 +10,6 @@ import {
 } from 'lucide-react';
 import type { Complaint, DistrictName } from '../types';
 
-const DISTRICTS: DistrictName[] = [
-  'Central Delhi', 'East Delhi', 'New Delhi', 'North Delhi', 'North East Delhi', 'North West Delhi',
-  'Shahdara', 'South Delhi', 'South East Delhi', 'South West Delhi', 'West Delhi'
-];
-
 const STATUS_ORDER = ['Pending', 'Active', 'Escalated', 'Resolved'];
 
 function StatusPill({ status }: { status: string }) {
@@ -69,7 +64,8 @@ const StatCard: React.FC<StatCardProps> = ({ label, value, sub, accent, icon, tr
 );
 
 export const Overview: React.FC = () => {
-  const { complaints, activeRole, activeDistrict, activeDepartment, updateComplaintStatus } = useStore();
+  const { complaints, activeRole, activeDistrict, activeDepartment, updateComplaintStatus, districtList } = useStore();
+  const DISTRICTS: DistrictName[] = districtList.slice(0, 80); // real districts in the current data set
   const [filterDistrict, setFilterDistrict] = useState('All');
   const [filterStatus, setFilterStatus] = useState('All');
   const [filterPriority, setFilterPriority] = useState('All');

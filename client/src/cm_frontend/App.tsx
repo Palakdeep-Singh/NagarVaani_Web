@@ -22,14 +22,16 @@ import { KnowledgeGraph } from './views/KnowledgeGraph';
 import { OfficerWorkspace } from './views/OfficerWorkspace';
 import { DistrictMinistryDashboard } from './views/DistrictMinistryDashboard';
 import LandingPage from './views/LandingPage';
-import { CitizenDashboard } from './views/CitizenDashboard';
 import UserApp from './views/citizen_portal/UserApp';
 import { AuthProvider } from './views/citizen_portal/mockHelpers';
 
 
-const DashboardContent: React.FC = () => {
+type PortalProps = { setPortalChoice?: (v: string | null) => void };
+
+const DashboardContent: React.FC<PortalProps> = ({ setPortalChoice }) => {
   const { activeTab, currentUser } = useStore();
-  const [showLogin, setShowLogin] = React.useState(false);
+  // When opened from the main portal's "CM Dashboard" choice, go straight to login
+  const [showLogin, setShowLogin] = React.useState(!!setPortalChoice);
   const [portalView, setPortalView] = React.useState<'landing' | 'citizen'>('landing');
 
   if (!currentUser) {
@@ -41,7 +43,18 @@ const DashboardContent: React.FC = () => {
       );
     }
     if (showLogin) {
-      return <Login onBack={() => { setShowLogin(false); setPortalView('landing'); }} />;
+      return (
+        <Login
+          setPortalChoice={(v) => {
+            if (setPortalChoice) setPortalChoice(v);
+            else if (v === 'citizen') { setShowLogin(false); setPortalView('citizen'); }
+          }}
+          onBack={() => {
+            if (setPortalChoice) setPortalChoice(null);
+            else { setShowLogin(false); setPortalView('landing'); }
+          }}
+        />
+      );
     }
     return (
       <LandingPage
@@ -59,8 +72,6 @@ const DashboardContent: React.FC = () => {
     switch (activeTab) {
       case 'Overview':
         return <Overview />;
-      case 'CitizenDashboard':
-        return <CitizenDashboard />;
       case 'Analytics':
         return <Analytics />;
       case 'KnowledgeGraph':
@@ -108,10 +119,10 @@ const DashboardContent: React.FC = () => {
   );
 };
 
-function App() {
+function App(props: PortalProps) {
   return (
     <DashboardProvider>
-      <DashboardContent />
+      <DashboardContent setPortalChoice={props.setPortalChoice} />
     </DashboardProvider>
   );
 }

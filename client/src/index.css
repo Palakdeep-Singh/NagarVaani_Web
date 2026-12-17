@@ -1,7 +1,10 @@
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0
+/* In a low-priority layer so Tailwind utilities (p-*, m-*, gap-*) in the dashboards can override it */
+@layer base {
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0
+  }
 }
 
 :root {

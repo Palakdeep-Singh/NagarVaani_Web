@@ -46,13 +46,16 @@ const getSchemes = async () => {
     const enrolled = counts[s.id] || 0;
     const max = s.max_seats || 100;
     const vacancies = Math.max(0, max - enrolled);
-    const isExpired = s.deadline && new Date(s.deadline) < now;
+    const deadlinePassed = !!(s.deadline && new Date(s.deadline) < now);
 
     return {
       ...s,
       enrolled_count: enrolled,
       vacancies,
-      is_auto_offline: vacancies <= 0 || isExpired,
+      deadline_passed: deadlinePassed,
+      // Only a full scheme goes offline. A passed deadline is shown as a tag instead of hiding the
+      // scheme: many deadlines in the data are stale, and hiding them left citizens with an empty list.
+      is_auto_offline: vacancies <= 0,
     };
   });
   // NOTE: We no longer filter here — filtering happens in getMatchedSchemes/getAllSchemesWithScores
@@ -140,17 +143,17 @@ export const runMatchingForUser = async (userId) => {
   const matched = matchAllSchemes(user, schemes, false);
 
   if (matched.length > 0) {
-    await supabase.from('user_scheme_matches').upsert(
+    // Only record NEW matches. Existing rows (applied / active / completed …) must keep their status.
+    const { error } = await supabase.from('user_scheme_matches').upsert(
       matched.map(m => ({
         user_id: userId,
         scheme_id: m.scheme.id,
         score: m.score,
-        grade: m.grade,
         status: 'eligible',
-        matched_at: new Date().toISOString(),
       })),
-      { onConflict: 'user_id,scheme_id' }
+      { onConflict: 'user_id,scheme_id', ignoreDuplicates: true }
     );
+    if (error) console.warn('[rematch] could not save matches:', error.message);
   }
   return matched;
 };
