@@ -259,6 +259,19 @@ router.post('/messages', protect, dashOnly, async (req, res) => {
   res.json({ message: msg });
 });
 
+let groqModel = null; // cached working model
+async function pickGroqModel(key) {
+  try {
+    const r = await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: `Bearer ${key}` } });
+    const j = await r.json();
+    const ids = (j.data || []).filter((m) => m.active !== false).map((m) => m.id)
+      .filter((id) => !/whisper|guard|tts|embed|playai|orpheus|distil/i.test(id));
+    const prefs = [/llama-3\.3-70b/i, /llama-3\.1-70b/i, /gpt-oss-120b/i, /llama-?4/i, /gpt-oss-20b/i, /qwen/i, /llama-3\.1-8b/i, /llama/i];
+    for (const re of prefs) { const hit = ids.find((id) => re.test(id)); if (hit) { console.log('AI model selected:', hit); return hit; } }
+    return ids[0] || null;
+  } catch { return null; }
+}
+
 // ── AI assistant proxy: the Groq key stays on the server (GROQ_API_KEY) ──────
 const aiHits = new Map(); // user -> [timestamps]
 router.post('/ai/chat', protect, dashOnly, async (req, res) => {
@@ -280,18 +293,31 @@ router.post('/ai/chat', protect, dashOnly, async (req, res) => {
     content: String(m?.content ?? '').slice(0, 24000),
   }));
 
+  const call = (model) => fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model,
+      messages: clean,
+      temperature: 0.2,
+      ...(json ? { response_format: { type: 'json_object' } } : {}),
+    }),
+  });
+
   try {
-    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
-        messages: clean,
-        temperature: 0.2,
-        ...(json ? { response_format: { type: 'json_object' } } : {}),
-      }),
-    });
-    const data = await r.json().catch(() => ({}));
+    let r = await call(groqModel || process.env.GROQ_MODEL || 'llama-3.3-70b-versatile');
+    let data = await r.json().catch(() => ({}));
+
+    // Model retired or not available to this account → discover one that is, remember it, retry once
+    if (!r.ok && /model/i.test(data?.error?.message || '') && /(does not exist|not found|decommission|no access|do not have access|deprecated)/i.test(data?.error?.message || '')) {
+      const found = await pickGroqModel(key);
+      if (found) {
+        groqModel = found;
+        r = await call(found);
+        data = await r.json().catch(() => ({}));
+      }
+    }
+
     if (!r.ok) {
       const hint = r.status === 401
         ? ` (key check: starts with gsk_ = ${key.startsWith('gsk_')}, length = ${key.length}; a Groq key is about 56 characters)`
