@@ -1,4 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import * as live from '../services/liveApi';
+import { getRoleLabel } from '../utils/helper';
 import type {
   Complaint,
   Project,
@@ -40,6 +42,21 @@ interface DashboardContextType {
   logoutUser: () => void;
   showAIPanel: boolean;
   setShowAIPanel: (val: boolean) => void;
+  /** 'live' = backed by the server/database, 'offline' = local demo data, 'connecting' = loading */
+  connection: 'live' | 'offline' | 'connecting';
+  /** districts that exist in the current data set, busiest first */
+  districtList: string[];
+  notifications: LiveNotification[];
+  refreshLive: () => void;
+  loginWithServer: (username: string, password: string) => Promise<boolean>;
+}
+
+export interface LiveNotification {
+  id: string;
+  type: 'critical' | 'warning' | 'info';
+  text: string;
+  time: string;
+  unread: boolean;
 }
 
 const DashboardContext = createContext<DashboardContextType | undefined>(undefined);
@@ -719,8 +736,9 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   useEffect(() => {
-    if (complaints.length > 0) {
-      localStorage.setItem('nagarvaani_complaints', JSON.stringify(complaints));
+    // Live data lives in the database — never cache the national list in localStorage
+    if (complaints.length > 0 && !liveRef.current) {
+      try { localStorage.setItem('nagarvaani_complaints', JSON.stringify(complaints)); } catch { /* quota */ }
     }
   }, [complaints]);
 
@@ -749,6 +767,135 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [messages]);
 
   
+
+
+  // ───────────────────────── LIVE BACKEND ─────────────────────────
+  const [connection, setConnection] = useState<'live' | 'offline' | 'connecting'>('connecting');
+  const [tokenVersion, setTokenVersion] = useState(0);
+  const [notifications, setNotifications] = useState<LiveNotification[]>([]);
+  const liveRef = useRef(false);
+  const socketRef = useRef<ReturnType<typeof live.connectSocket> | null>(null);
+  const roleLabelRef = useRef('');
+
+  const upsertComplaint = useCallback((c: Complaint) => {
+    setComplaints((prev) => {
+      const i = prev.findIndex((x) => x.id === c.id);
+      if (i === -1) return [c, ...prev];
+      const next = prev.slice();
+      next[i] = c;
+      return next;
+    });
+  }, []);
+
+  const pushNotification = useCallback((n: Omit<LiveNotification, 'id' | 'time' | 'unread'>) => {
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setNotifications((prev) => [{ ...n, id: `${Date.now()}-${Math.random()}`, time, unread: true }, ...prev].slice(0, 25));
+  }, []);
+
+  const refreshLive = useCallback(async () => {
+    try {
+      const { complaints: list } = await live.fetchComplaints();
+      setComplaints(list);
+      liveRef.current = true;
+      setConnection('live');
+    } catch (err: any) {
+      if (err?.status === 401 || err?.status === 403) live.clearToken();
+      liveRef.current = false;
+      setConnection('offline');
+    }
+  }, []);
+
+  // Connect once a user is signed in and a server token exists
+  useEffect(() => {
+    if (!currentUser) {
+      socketRef.current?.disconnect();
+      socketRef.current = null;
+      liveRef.current = false;
+      return;
+    }
+    const token = live.getToken();
+    if (!token) { setConnection('offline'); return; }
+
+    let cancelled = false;
+    setConnection('connecting');
+    const label = getRoleLabel(currentUser);
+    roleLabelRef.current = label;
+
+    refreshLive();
+    live.fetchMessages(label).then((r) => { if (!cancelled && r.messages) setMessages(r.messages); }).catch(() => {});
+
+    const sock = live.connectSocket(token);
+    socketRef.current = sock;
+    sock.on('connect', () => sock.emit('register', label));
+    sock.on('complaint:new', (c: Complaint) => {
+      upsertComplaint(c);
+      pushNotification({
+        type: c.priority === 'Emergency' ? 'critical' : 'info',
+        text: `New grievance ${c.id} in ${c.district}: ${c.title}`,
+      });
+    });
+    sock.on('complaint:updated', (c: Complaint) => {
+      upsertComplaint(c);
+      pushNotification({
+        type: c.status === 'Escalated' ? 'warning' : 'info',
+        text: `${c.id} (${c.district}) is now ${c.status}`,
+      });
+    });
+    sock.on('message:new', (m: Message) => {
+      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+      if (m.senderRole !== label) pushNotification({ type: 'info', text: `Message from ${m.senderName}: ${m.content.slice(0, 80)}` });
+    });
+    sock.on('connect_error', () => { if (!liveRef.current) setConnection('offline'); });
+
+    // Safety net in case a realtime event is missed
+    const poll = setInterval(() => { if (document.visibilityState === 'visible') refreshLive(); }, 60000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(poll);
+      sock.disconnect();
+      socketRef.current = null;
+    };
+  }, [currentUser, tokenVersion, refreshLive, upsertComplaint, pushNotification]);
+
+  // Officers/rankings for the live data set are derived from the real complaints
+  const liveOfficers = useMemo<Officer[]>(() => {
+    if (connection !== 'live') return [];
+    const byDistrict = new Map<string, Complaint[]>();
+    const byDept = new Map<string, Complaint[]>();
+    complaints.forEach((c) => {
+      (byDistrict.get(c.district) || byDistrict.set(c.district, []).get(c.district)!).push(c);
+      (byDept.get(c.department) || byDept.set(c.department, []).get(c.department)!).push(c);
+    });
+    const stats = (list: Complaint[]) => {
+      const done = list.filter((c) => c.status === 'Resolved');
+      const days = done
+        .map((c) => (c.resolvedAt && c.dateFiled ? (new Date(c.resolvedAt).getTime() - new Date(c.dateFiled).getTime()) / 86400000 : NaN))
+        .filter((d) => Number.isFinite(d) && d >= 0);
+      const avg = days.length ? days.reduce((a, b) => a + b, 0) / days.length : 0;
+      const rate = list.length ? Math.round((done.length / list.length) * 100) : 0;
+      return { rate, avg: Number(avg.toFixed(1)), active: list.length - done.length, done: done.length, rating: Number(Math.min(5, 2.5 + rate / 40).toFixed(1)) };
+    };
+    const out: Officer[] = [];
+    [...byDistrict.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 40).forEach(([district, list]) => {
+      const st = stats(list);
+      out.push({ id: `DM-${district}`, name: `${district} District Office`, designation: 'District Magistrate', department: 'District Administration',
+        district, resolutionRate: st.rate, avgResolutionTime: st.avg, activeComplaints: st.active, completedComplaints: st.done, rating: st.rating });
+    });
+    [...byDept.entries()].forEach(([department, list]) => {
+      const st = stats(list);
+      out.push({ id: `DEPT-${department}`, name: `${department} Nodal Office`, designation: 'Department Head', department,
+        resolutionRate: st.rate, avgResolutionTime: st.avg, activeComplaints: st.active, completedComplaints: st.done, rating: st.rating });
+    });
+    return out;
+  }, [complaints, connection]);
+
+  const districtList = useMemo(() => {
+    const counts = new Map<string, number>();
+    complaints.forEach((c) => counts.set(c.district, (counts.get(c.district) || 0) + 1));
+    const list = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([d]) => d);
+    return list.length ? list : INITIAL_DISTRICTS;
+  }, [complaints]);
 
   
   const addComplaint = (newGrip: Omit<Complaint, 'id' | 'dateFiled' | 'timeline'>) => {
@@ -785,6 +932,12 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const targetComplaint = complaints.find(c => c.id === id);
     if (!targetComplaint) return;
     const originalStatus = targetComplaint.status;
+
+    if (liveRef.current) {
+      live.patchComplaint(id, { status, remark: remarkText, actor: actor || getRoleLabel(currentUser) })
+        .then((r) => upsertComplaint(r.complaint))
+        .catch((err) => { console.error('Status update failed:', err); refreshLive(); });
+    }
 
     setComplaints((prevComplaints) =>
       prevComplaints.map((c) => {
@@ -852,6 +1005,13 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } else {
       senderName = activeDepartment === 'Education & Schools' ? 'Director of Education' : 'Director Health Services';
       senderRole = activeDepartment === 'Education & Schools' ? 'Director of Education' : 'Director Health Services';
+    }
+
+    if (liveRef.current) {
+      live.postMessage({ senderName, senderRole, receiverRole, content })
+        .then((r) => setMessages((prev) => (prev.some((x) => x.id === r.message.id) ? prev : [...prev, r.message])))
+        .catch((err) => console.error('Send failed:', err));
+      return;
     }
 
     const newMessage: Message = {
@@ -965,6 +1125,10 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const userKey = username.trim().toLowerCase();
     const account = registeredUsers[userKey];
     if (account && account.password === password) {
+      // Obtain a server session in the background; the dashboard switches to live data when it arrives
+      live.dashLogin(userKey, password)
+        .then((r) => { live.setToken(r.token); setTokenVersion((v) => v + 1); })
+        .catch(() => { live.clearToken(); setConnection('offline'); });
       setCurrentUser(account.profile);
       localStorage.setItem('nagarvaani_user', JSON.stringify(account.profile));
       
@@ -981,6 +1145,32 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return true;
     }
     return false;
+  };
+
+  /** Local demo accounts first, then real government accounts (email) against the server. */
+  const loginWithServer = async (username: string, password: string): Promise<boolean> => {
+    if (loginUser(username, password)) return true;
+    try {
+      const r = await live.dashLogin(username.trim(), password);
+      live.setToken(r.token);
+      const u = r.user;
+      const profile: UserProfile = {
+        username: username.trim(),
+        role: u.dashRole,
+        district: u.dashRole === 'District Magistrate' ? (u.district || undefined) : undefined,
+        department: u.dashRole === 'Department Head' ? 'Public Health' : undefined,
+      };
+      setCurrentUser(profile);
+      localStorage.setItem('nagarvaani_user', JSON.stringify(profile));
+      setActiveRole(profile.role);
+      if (profile.district) { setActiveDistrict(profile.district); setActiveTab('DistrictMinistry'); }
+      else if (profile.department) { setActiveTab('OfficerWorkspace'); }
+      else setActiveTab('Overview');
+      setTokenVersion((v) => v + 1);
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const registerUser = (
@@ -1030,6 +1220,9 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const logoutUser = () => {
     setCurrentUser(null);
+    live.clearToken();
+    liveRef.current = false;
+    setConnection('offline');
     localStorage.removeItem('nagarvaani_user');
     setActiveRole('Chief Minister');
     setActiveTab('Overview');
@@ -1040,7 +1233,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       value={{
         complaints,
         projects,
-        officers,
+        officers: connection === 'live' ? liveOfficers : officers,
         files,
         messages,
         activeRole,
@@ -1063,7 +1256,12 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         registerUser,
         logoutUser,
         showAIPanel,
-        setShowAIPanel
+        setShowAIPanel,
+        connection,
+        districtList,
+        notifications,
+        refreshLive,
+        loginWithServer
       }}
     >
       {children}

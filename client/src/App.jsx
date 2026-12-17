@@ -8,7 +8,7 @@
  *   citizen role                  → UserApp
  *   district/state/central role   → AdminApp
  */
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { AuthContext } from './context/AuthContext.jsx';
 import LoginUser from './pages/LoginUser.jsx';
 import UserApp from './pages/UserApp.jsx';
@@ -26,11 +26,13 @@ export default function App() {
     return p === 'citizen' || p === 'admin' ? p : null;
   });
 
-  useState(() => {
+  // Honour ?portal=admin|citizen once on load (must not run during render)
+  useEffect(() => {
     const p = new URLSearchParams(window.location.search).get('portal');
     if (p === 'admin') switchToAdmin();
     if (p === 'citizen') switchToUser();
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (loading) {
     return (
@@ -76,21 +78,10 @@ export default function App() {
   }
 
   // Citizen login
-  const BackLink = () => (
-    <div style={{ textAlign: 'center', padding: '8px 0 20px', fontSize: 12, color: 'var(--t3)', background: 'var(--bg)' }}>
-      <span
-        onClick={() => { setPortalChoice(null); switchToUser(); }}
-        style={{ color: 'var(--nv)', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
-      >← Back to Home</span>
-      <span style={{ marginLeft: 12 }}>
-        Government officer?{' '}
-        <span
-          onClick={() => { setPortalChoice('admin'); switchToAdmin(); }}
-          style={{ color: 'var(--sf)', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
-        >👑 CM Dashboard →</span>
-      </span>
-    </div>
+  return (
+    <LoginUser
+      onBack={() => { setPortalChoice(null); switchToUser(); }}
+      onAdmin={() => { setPortalChoice('admin'); switchToAdmin(); }}
+    />
   );
-
-  return <><LoginUser /><BackLink /></>;
 }

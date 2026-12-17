@@ -12,9 +12,11 @@ import API from '../api/api.js';
 import { AuthContext } from '../context/AuthContext.jsx';
 import RegisterForm from './RegisterForm.jsx';
 import Logo from '../components/Logo.jsx';
+import './LoginUser.css';
 
-export default function LoginUser() {
-  const { loginCitizen, loginAdmin, switchToAdmin } = useContext(AuthContext); // FIX: loginCitizen not login
+export default function LoginUser({ onBack, onAdmin }) {
+  const { loginCitizen, loginAdmin, switchToAdmin: ctxSwitchToAdmin } = useContext(AuthContext);
+  const switchToAdmin = onAdmin || ctxSwitchToAdmin; // FIX: loginCitizen not login
 
   const [step, setStep] = useState('phone');
   const [phone, setPhone] = useState('');
@@ -137,297 +139,162 @@ export default function LoginUser() {
     return <RegisterForm phone={phone} onSuccess={handleRegisterSuccess} />;
   }
 
+  const fastRoles = [
+    { role: 'citizen', label: 'Citizen', icon: '👤' },
+    { role: 'district', label: 'District Admin', icon: '🏢' },
+    { role: 'state', label: 'State Admin', icon: '🏛️' },
+    { role: 'central', label: 'Central Admin', icon: '👑' },
+  ];
+
   return (
-    <div className="login-screen on">
-      <div className="login-box">
-        <div className="login-logo">
-          <div className="login-logo-ic">
-            <Logo size={40} color="var(--nv)" />
-          </div>
-          <div className="login-brand">
-            NagarVaani
-            <span>People's Voice, Get Heard</span>
+    <div className="cz-page">
+      <aside className="cz-brand">
+        <div className="cz-brand-top">
+          <div className="cz-brand-logo"><Logo size={30} color="#fff" /></div>
+          <div>
+            <div className="cz-brand-name">NagarVaani</div>
+            <div className="cz-brand-tag">People&apos;s Voice, Get Heard</div>
           </div>
         </div>
 
-        <div className="wa-login-note">
-          💬 Came from WhatsApp? Your profile is already ready!
+        <div>
+          <h1 className="cz-hero">Your schemes, your complaints, one place.</h1>
+          <p className="cz-hero-sub">Sign in with your mobile number to track government schemes, milestones and the status of every grievance you raise.</p>
+          <ul className="cz-points">
+            <li><span>📋</span> Find and apply for schemes you are eligible for</li>
+            <li><span>📍</span> Track complaints with live status updates</li>
+            <li><span>🗂️</span> Keep your documents safe in a secure locker</li>
+            <li><span>💬</span> Already on WhatsApp? Your profile is ready</li>
+          </ul>
         </div>
 
-        <div className="login-sub">Track your schemes, milestones and complaints</div>
+        <div className="cz-brand-foot">Government of India · Secure Portal · Data Protected</div>
+        <div className="cz-tricolor" />
+      </aside>
 
-        {/* OTP Service Mode Toggle */}
-        <div style={{
-          margin: '18px 0', padding: '10px 14px', borderRadius: 12,
-          background: otpMode === 'twilio' ? 'linear-gradient(135deg, #EEF2FF 0%, #E0E7FF 100%)' : '#F8FAFC',
-          border: `.5px solid ${otpMode === 'twilio' ? '#C7D2FE' : '#E2E8F0'}`,
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          transition: 'all .3s ease'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 18 }}>{otpMode === 'twilio' ? '📲' : '🛠️'}</span>
-            <div>
-              <div style={{ fontSize: 11, fontWeight: 800, color: otpMode === 'twilio' ? '#4338CA' : '#64748B', textTransform: 'uppercase', letterSpacing: '.05em' }}>
-                Service: {otpMode === 'twilio' ? 'Live Twilio' : 'Local Dev'}
-              </div>
-              <div style={{ fontSize: 10, color: '#94A3B8', marginTop: 1 }}>
-                {otpMode === 'twilio' ? 'Real SMS delivery active' : 'Virtual OTP for testing'}
-              </div>
-            </div>
+      <main className="cz-panel">
+        {onBack && <button type="button" className="cz-back" onClick={onBack}>← Back to Home</button>}
+
+        <div className="cz-wrap">
+          <div className="cz-steps">
+            <span className={`cz-step ${step === 'phone' ? 'on' : 'done'}`}>1 · Mobile number</span>
+            <span className="cz-step-line" />
+            <span className={`cz-step ${step === 'otp' ? 'on' : ''}`}>2 · Verify OTP</span>
           </div>
-          <div 
-            onClick={toggleOtpMode}
-            style={{
-              width: 36, height: 20, borderRadius: 20, background: otpMode === 'twilio' ? '#4F46E5' : '#CBD5E1',
-              position: 'relative', cursor: 'pointer', transition: 'background .3s'
-            }}>
-            <div style={{
-              width: 14, height: 14, borderRadius: '50%', background: '#fff',
-              position: 'absolute', top: 3, left: otpMode === 'twilio' ? 19 : 3,
-              transition: 'left .3s ease', boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
-            }} />
-          </div>
-        </div>
 
-        {/* Error banner */}
-        {error && (
-          <div style={{
-            background: '#FDF2F2', border: '.5px solid var(--rd)',
-            borderRadius: 'var(--rs)', padding: '8px 12px',
-            marginBottom: 12, fontSize: 12, color: 'var(--rd)',
-          }}>
-            ❌ {error}
-            {error.includes('Government Official') && (
-              <span
-                onClick={switchToAdmin}
-                style={{
-                  marginLeft: 8, fontWeight: 700, cursor: 'pointer',
-                  color: 'var(--nv)', textDecoration: 'underline'
-                }}>
-                Go to Admin Login →
-              </span>
-            )}
-          </div>
-        )}
+          <h2 className="cz-title">{step === 'phone' ? 'Citizen sign in' : 'Enter the OTP'}</h2>
+          <p className="cz-sub">
+            {step === 'phone'
+              ? 'We will send a one-time password to your mobile number.'
+              : <>We sent a 6-digit code to <strong>+91 {phone}</strong>.</>}
+          </p>
 
-        {step === 'phone' && (
-          <>
-            <div className="form-group">
-              <label className="form-label">Mobile Number</label>
-              <input
-                className="form-input"
-                type="tel"
-                placeholder="9876543210"
-                value={phone}
-                onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); setError(''); }}
-                onKeyDown={e => e.key === 'Enter' && sendOTP()}
-                maxLength={10}
-              />
-            </div>
-            <button className="login-btn sf" onClick={sendOTP} disabled={loading}>
-              {loading ? 'Sending OTP...' : 'Send OTP →'}
-            </button>
-          </>
-        )}
-
-        {step === 'otp' && (
-          <>
-            <div className="form-group">
-              <label className="form-label">Mobile</label>
-              <input className="form-input" value={'+91 ' + phone} disabled />
-            </div>
-
-            {/* Fallback / Dev mode OTP display */}
-            {devOtp && (
-              <div style={{
-                background: twilioError ? '#FFFBEB' : 'var(--gn-l)', 
-                border: `.5px solid ${twilioError ? '#F59E0B' : 'var(--gn)'}`,
-                borderRadius: 'var(--rs)', padding: '10px 14px',
-                marginBottom: 10, fontSize: 12,
-              }}>
-                {twilioError && (
-                  <div style={{ color: '#92400E', fontWeight: 800, fontSize: 10, marginBottom: 5 }}>
-                    ⚠️ Twilio Restricted: {twilioError.includes('unverified') ? 'Unverified Number' : 'Provider Lag'}
-                  </div>
+          {error && (
+            <div className="cz-error">
+              <span>⚠️</span>
+              <span>
+                {error}
+                {error.includes('Government Official') && (
+                  <button type="button" className="cz-link" onClick={switchToAdmin}>Go to Admin Login →</button>
                 )}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ color: 'var(--t2)' }}>
-                    {twilioError ? 'Fallback Code:' : '🔐 Dev OTP:'}&nbsp;
-                    <strong style={{ fontFamily: 'var(--font-mono)', fontSize: 14, color: twilioError ? '#B45309' : 'var(--gn)', letterSpacing: 2 }}>
-                      {devOtp}
-                    </strong>
-                  </span>
-                  <button
-                    onClick={() => { setOtp(devOtp); setDevOtp(''); }}
-                    style={{
-                      fontSize: 10, padding: '2px 8px', border: `.5px solid ${twilioError ? '#F59E0B' : 'var(--gn)'}`,
-                      borderRadius: 4, background: 'transparent', color: twilioError ? '#B45309' : 'var(--gn)',
-                      cursor: 'pointer', fontWeight: 700
-                    }}>
-                    Fill
-                  </button>
-                </div>
-              </div>
-            )}
+              </span>
+            </div>
+          )}
 
-            <div className="form-group">
-              <label className="form-label">Enter OTP</label>
+          {step === 'phone' && (
+            <>
+              <label className="cz-label" htmlFor="cz-phone">Mobile number</label>
+              <div className="cz-phone">
+                <span className="cz-prefix">🇮🇳 +91</span>
+                <input
+                  id="cz-phone"
+                  className="cz-input"
+                  type="tel"
+                  inputMode="numeric"
+                  placeholder="9876543210"
+                  value={phone}
+                  onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); setError(''); }}
+                  onKeyDown={e => e.key === 'Enter' && sendOTP()}
+                  maxLength={10}
+                  autoFocus
+                />
+              </div>
+              <button type="button" className="cz-submit" onClick={sendOTP} disabled={loading}>
+                {loading ? 'Sending OTP…' : 'Send OTP →'}
+              </button>
+            </>
+          )}
+
+          {step === 'otp' && (
+            <>
+              {devOtp && (
+                <div className={`cz-dev ${twilioError ? 'warn' : ''}`}>
+                  {twilioError && (
+                    <div className="cz-dev-head">
+                      ⚠️ Twilio restricted: {twilioError.includes('unverified') ? 'unverified number' : 'provider lag'}
+                    </div>
+                  )}
+                  <div className="cz-dev-row">
+                    <span>{twilioError ? 'Fallback code' : 'Dev OTP'}: <strong>{devOtp}</strong></span>
+                    <button type="button" onClick={() => { setOtp(devOtp); setDevOtp(''); }}>Fill</button>
+                  </div>
+                </div>
+              )}
+
+              <label className="cz-label" htmlFor="cz-otp">One-time password</label>
               <input
-                className="form-input"
+                id="cz-otp"
+                className="cz-input cz-otp"
                 type="text"
                 inputMode="numeric"
-                placeholder="6-digit OTP"
+                placeholder="• • • • • •"
                 value={otp}
                 onChange={e => { setOtp(e.target.value.replace(/\D/g, '')); setError(''); }}
                 onKeyDown={e => e.key === 'Enter' && verifyOTP()}
                 maxLength={6}
                 autoFocus
               />
-            </div>
+              <button type="button" className="cz-submit" onClick={verifyOTP} disabled={loading}>
+                {loading ? 'Verifying…' : 'Verify & Sign in →'}
+              </button>
 
-            <button className="login-btn sf" onClick={verifyOTP} disabled={loading}>
-              {loading ? 'Verifying...' : 'Verify & Login →'}
-            </button>
-
-            <div style={{ textAlign: 'center', marginTop: 12 }}>
-              {resendTimer > 0 ? (
-                <div style={{ fontSize: 11, color: 'var(--t3)' }}>
-                  Didn't receive? Resend OTP in <strong>{resendTimer}s</strong>
-                </div>
-              ) : (
-                <button 
-                  onClick={sendOTP} 
-                  style={{ background: 'transparent', border: 'none', color: 'var(--nv)', fontWeight: 700, fontSize: 12, cursor: 'pointer', textDecoration: 'underline' }}>
-                  Resend OTP Now
+              <div className="cz-row">
+                <button type="button" className="cz-link"
+                  onClick={() => { setStep('phone'); setOtp(''); setError(''); setDevOtp(''); setTwilioError(''); }}>
+                  ← Change number
                 </button>
-              )}
+                {resendTimer > 0
+                  ? <span className="cz-muted">Resend in {resendTimer}s</span>
+                  : <button type="button" className="cz-link" onClick={sendOTP}>Resend OTP</button>}
+              </div>
+            </>
+          )}
+
+          <div className="cz-mode">
+            <div>
+              <div className="cz-mode-title">OTP service: {otpMode === 'twilio' ? 'Live SMS (Twilio)' : 'Local dev'}</div>
+              <div className="cz-muted">{otpMode === 'twilio' ? 'Real SMS delivery is active' : 'A virtual OTP is shown for testing'}</div>
             </div>
-
-            <button
-              className="login-btn"
-              onClick={() => { setStep('phone'); setOtp(''); setError(''); setDevOtp(''); setTwilioError(''); }}
-              style={{ background: '#888', marginTop: 12 }}>
-              ← Change Number
-            </button>
-          </>
-        )}
-
-        <div style={{ textAlign: 'center', marginTop: 14, fontSize: 11, color: 'var(--t3)' }}>
-          Government officer?{' '}
-          <span
-            onClick={switchToAdmin}
-            style={{ color: 'var(--nv)', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>
-            Admin Login →
-          </span>
-        </div>
-
-        {/* Fast Dev Bypass Authorization */}
-        <div style={{
-          marginTop: 20,
-          padding: '12px 14px',
-          borderRadius: 12,
-          background: 'linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%)',
-          border: '1px dashed #F59E0B',
-          textAlign: 'center'
-        }}>
-          <div style={{
-            fontSize: 11,
-            fontWeight: 800,
-            color: '#B45309',
-            textTransform: 'uppercase',
-            letterSpacing: '.06em',
-            marginBottom: 8,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 4
-          }}>
-            ⚡ Fast Authorization Access (Dev Mode)
+            <button type="button" className={`cz-switch ${otpMode === 'twilio' ? 'on' : ''}`} onClick={toggleOtpMode}
+              aria-label="Toggle OTP service mode"><span /></button>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-            <button
-              onClick={() => handleFastLogin('citizen')}
-              style={{
-                padding: '6px 8px',
-                background: '#fff',
-                border: '1.5px solid #F59E0B',
-                borderRadius: 8,
-                color: '#B45309',
-                fontSize: 10.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-              }}
-              onMouseEnter={e => { e.target.style.background = '#FEF3C7'; }}
-              onMouseLeave={e => { e.target.style.background = '#fff'; }}
-            >
-              👤 Citizen
-            </button>
-            <button
-              onClick={() => handleFastLogin('district')}
-              style={{
-                padding: '6px 8px',
-                background: '#fff',
-                border: '1.5px solid #F59E0B',
-                borderRadius: 8,
-                color: '#B45309',
-                fontSize: 10.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-              }}
-              onMouseEnter={e => { e.target.style.background = '#FEF3C7'; }}
-              onMouseLeave={e => { e.target.style.background = '#fff'; }}
-            >
-              🏢 District Admin
-            </button>
-            <button
-              onClick={() => handleFastLogin('state')}
-              style={{
-                padding: '6px 8px',
-                background: '#fff',
-                border: '1.5px solid #F59E0B',
-                borderRadius: 8,
-                color: '#B45309',
-                fontSize: 10.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-              }}
-              onMouseEnter={e => { e.target.style.background = '#FEF3C7'; }}
-              onMouseLeave={e => { e.target.style.background = '#fff'; }}
-            >
-              🏛️ State Admin
-            </button>
-            <button
-              onClick={() => handleFastLogin('central')}
-              style={{
-                padding: '6px 8px',
-                background: '#fff',
-                border: '1.5px solid #F59E0B',
-                borderRadius: 8,
-                color: '#B45309',
-                fontSize: 10.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-              }}
-              onMouseEnter={e => { e.target.style.background = '#FEF3C7'; }}
-              onMouseLeave={e => { e.target.style.background = '#fff'; }}
-            >
-              👑 Central Admin
-            </button>
-          </div>
-        </div>
-      </div>
 
-      <div className="login-footer">
-        Government of India · Secure Portal · Data Protected
-      </div>
+          <div className="cz-dev-access">
+            <div className="cz-dev-access-title">⚡ Fast access (dev mode)</div>
+            <div className="cz-dev-grid">
+              {fastRoles.map(r => (
+                <button key={r.role} type="button" disabled={loading} onClick={() => handleFastLogin(r.role)}>
+                  <span>{r.icon}</span> {r.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button type="button" className="cz-officer" onClick={switchToAdmin}>
+            Government officer? Open the CM Dashboard →
+          </button>
+        </div>
+      </main>
     </div>
   );
 }

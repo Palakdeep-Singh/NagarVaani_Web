@@ -34,7 +34,7 @@ export const Rankings: React.FC = () => {
     <GovPageShell
       office="CM Executive Office · Performance Monitoring Cell"
       title="District Performance Leaderboard"
-      subtitle="Grievance resolution SLA scores across Delhi's 11 administrative districts. Rankings updated every 24 hours."
+      subtitle="Grievance resolution SLA scores across administrative districts, computed live from complaint data."
       sourceNote="Computed from grievance resolution data · Methodology: DOPT Performance Framework 2022 · Data: State Portal (synthetic MVP)"
     >
       {/* ECI compliance note */}

@@ -5,6 +5,7 @@
  * Registers ALL routes. Import order matters for ES modules.
  */
 import express from 'express';
+import { corsOrigin } from './utils/cors.js';
 import cors from 'cors';
 import helmet from 'helmet';
 import multer from 'multer';
@@ -20,7 +21,7 @@ const app = express();
 // ── Security & parsing ────────────────────────────────────────────────────────
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({
-  origin: (process.env.CLIENT_URL || 'http://localhost:5173').split(',').map(s => s.trim()),
+  origin: corsOrigin,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
@@ -32,7 +33,7 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.get('/', (_req, res) => res.json({
   status: 'running',
   service: 'NagarikConnect API v2.0',
-  routes: ['/api/auth', '/api/user', '/api/admin', '/api/complaints', '/api/documents', '/api/milestones', '/api/schemes'],
+  routes: ['/api/auth', '/api/user', '/api/admin', '/api/complaints', '/api/documents', '/api/milestones', '/api/schemes', '/api/dashboard'],
 }));
 
 // ── API Routes ────────────────────────────────────────────────────────────────
@@ -43,6 +44,7 @@ import complaintsRoutes from './routes/complaints.routes.js';
 import documentsRoutes from './routes/documents.routes.js';
 import milestonesRoutes from './routes/milestones.routes.js';
 import schemeRoutes from './routes/scheme.routes.js';
+import dashboardRoutes from './routes/dashboard.routes.js';
 
 app.use('/api/auth', authRoutes);
 app.use('/api/user', userRoutes);
@@ -51,6 +53,7 @@ app.use('/api/complaints', complaintsRoutes);
 app.use('/api/documents', documentsRoutes);
 app.use('/api/milestones', milestonesRoutes);
 app.use('/api/schemes', schemeRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 
 // ── Static Files (Production) ────────────────────────────────────────────────
 const clientDist = path.resolve(__dirname, '../../client/dist');

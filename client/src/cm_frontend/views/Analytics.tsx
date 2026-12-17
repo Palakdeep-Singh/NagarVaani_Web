@@ -74,7 +74,8 @@ export const Analytics: React.FC = () => {
       Resolved: d.resolved,
       ResRate: d.total > 0 ? Math.round((d.resolved / d.total) * 100) : 0
     }))
-    .sort((a, b) => b.Total - a.Total);
+    .sort((a, b) => b.Total - a.Total)
+    .slice(0, 15); // busiest districts only — keeps the chart readable and fast
 
   const priorityCounts = complaints.reduce((acc: Record<string, number>, curr) => {
     acc[curr.priority] = (acc[curr.priority] || 0) + 1;

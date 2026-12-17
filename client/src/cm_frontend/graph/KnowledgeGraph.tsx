@@ -3,6 +3,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import ForceGraph2D from 'react-force-graph-2d';
+import { forceRadial, forceCollide } from 'd3-force-3d';
 import {
   X, Search, ChevronRight, Star, Clock, CheckCircle,
   AlertTriangle, MapPin, User, FileText,
@@ -329,6 +330,19 @@ export const KnowledgeGraph: React.FC<KnowledgeGraphProps> = ({ officers: propOf
 
   const fgRef  = useRef<any>(null);
   const rafRef = useRef<number>(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [dims, setDims] = useState({ w: 800, h: 560 });
+
+  // Size the canvas to its panel (react-force-graph defaults to the window size)
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const measure = () => setDims({ w: Math.max(300, el.clientWidth), h: Math.max(300, el.clientHeight) });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Build
   useEffect(() => {
@@ -359,22 +373,15 @@ export const KnowledgeGraph: React.FC<KnowledgeGraphProps> = ({ officers: propOf
 
     // Radial rings
     const tierR: Record<string, number> = { cm: 0, district: 180, booth: 320, officer: 440, complaint: 560 };
-    try {
-      const d3 = (window as any).d3;
-      if (d3?.forceRadial) {
-        fg.d3Force('radial', d3.forceRadial((n: GNode) => tierR[n.type] ?? 500, 0, 0).strength(0.25));
-      }
-      if (d3?.forceCollide) {
-        const cR: Record<string, number> = { cm: 32, district: 22, booth: 18, officer: 15, complaint: 12 };
-        fg.d3Force('collision', d3.forceCollide((n: GNode) => (cR[n.type] ?? 12) + 4).strength(0.85));
-      }
-    } catch (_) {}
+    fg.d3Force('radial', (forceRadial as any)((n: GNode) => tierR[n.type] ?? 500, 0, 0).strength(0.35));
+    const cR: Record<string, number> = { cm: 32, district: 22, booth: 18, officer: 15, complaint: 12 };
+    fg.d3Force('collision', (forceCollide as any)((n: GNode) => (cR[n.type] ?? 12) + 6).strength(0.9));
 
     // Pin CM
     const cm = graphData.nodes.find(n => n.id === 'CM');
     if (cm) { cm.fx = 0; cm.fy = 0; }
 
-    const t = setTimeout(() => fg.zoomToFit(900, 90), 1100);
+    const t = setTimeout(() => fg.zoomToFit(900, 70), 1600);
     return () => clearTimeout(t);
   }, [graphData]);
 
@@ -513,7 +520,7 @@ export const KnowledgeGraph: React.FC<KnowledgeGraphProps> = ({ officers: propOf
         <div className="flex flex-1 min-h-[500px] border-b border-[#1A2540]">
           
           {/* Canvas */}
-          <div className="flex-1 relative overflow-hidden bg-[#050C1A]">
+          <div ref={wrapRef} className="flex-1 relative overflow-hidden bg-[#050C1A]">
 
             {/* Legend */}
             <div className="absolute top-3 left-3 z-20 pointer-events-none space-y-1">
@@ -544,6 +551,9 @@ export const KnowledgeGraph: React.FC<KnowledgeGraphProps> = ({ officers: propOf
 
             <ForceGraph2D
               ref={fgRef}
+              width={dims.w}
+              height={dims.h}
+              onEngineStop={() => fgRef.current?.zoomToFit(600, 70)}
               graphData={graphData}
               nodeCanvasObject={paintNodeCb}
               nodeCanvasObjectMode={() => 'replace'}

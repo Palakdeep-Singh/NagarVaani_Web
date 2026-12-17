@@ -2,6 +2,7 @@
  * UserApp.jsx — Complete with EditProfile + Mobile + Realtime
  * Place: client/src/pages/UserApp.jsx
  */
+import './UserApp.css';
 import { useState, useEffect, useContext, useRef } from "react";
 import API from "../api/api.js";
 import { AuthContext } from "../context/AuthContext.jsx";
@@ -218,7 +219,7 @@ export default function UserApp() {
         )}
 
         {/* ── SIDEBAR ── */}
-        <aside className={`sidebar${sidebarOpen ? " open" : ""}`}>
+        <aside className={`sidebar user-sidebar${sidebarOpen ? " open" : ""}`}>
           {SIDEBAR_ITEMS.map((item, idx) => {
             const prevSection = idx > 0 ? SIDEBAR_ITEMS[idx - 1].section : null;
             return (
@@ -498,4 +499,4 @@ function HomeDash({ user: u, d, maskAadhaar, fmtIncome, goPage, appliedCount }) 
       </div>
     </div>
   );
-}
+}

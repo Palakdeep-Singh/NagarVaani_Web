@@ -342,6 +342,8 @@ function SchemeCard({ scheme, expanded, onToggle, onApply }) {
             {scheme.ministry && <span className="tag p-gy" style={{ fontSize: '10px' }}>{scheme.ministry}</span>}
             {scheme.deadline && new Date(scheme.deadline) > new Date() &&
               <span className="tag p-sf">⏰ {new Date(scheme.deadline).toLocaleDateString('en-IN')}</span>}
+            {scheme.deadline && new Date(scheme.deadline) <= new Date() &&
+              <span className="tag p-am">⏰ Deadline passed · {new Date(scheme.deadline).toLocaleDateString('en-IN')}</span>}
           </div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5, flexShrink: 0, marginLeft: 8 }}>

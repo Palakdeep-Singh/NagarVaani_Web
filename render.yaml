@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: nagarvaani-server
+    runtime: node
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: FIELD_ENCRYPTION_KEY
+        sync: false
+      - key: FIELD_HMAC_KEY
+        sync: false
+      - key: CLIENT_URL
+        sync: false
+      - key: OTP_SERVICE_MODE
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_PHONE_NUMBER
+        sync: false
