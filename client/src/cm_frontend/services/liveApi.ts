@@ -62,5 +62,11 @@ export const fetchMessages = (me: string) =>
 export const postMessage = (m: { senderName: string; senderRole: string; receiverRole: string; content: string }) =>
   request<{ message: Message }>('/api/dashboard/messages', { method: 'POST', body: JSON.stringify(m) });
 
+export const fetchState = () =>
+  request<{ state: Record<string, unknown[]>; persistent: boolean }>('/api/dashboard/state');
+
+export const putState = (key: 'projects' | 'files', value: unknown[]) =>
+  request<{ success: boolean }>(`/api/dashboard/state/${key}`, { method: 'PUT', body: JSON.stringify({ value }) });
+
 export const connectSocket = (token: string): Socket =>
   io(API_BASE, { auth: { token }, transports: ['websocket', 'polling'], reconnection: true, reconnectionDelay: 1500, timeout: 8000 });

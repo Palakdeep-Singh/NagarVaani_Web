@@ -747,10 +747,19 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [complaints]);
 
+  // Shared live state (projects, e-files): pushed to the server on local edits, applied when other dashboards change it
+  const stateLoadedRef = useRef(false);
+  const remoteApplyRef = useRef<Record<string, boolean>>({});
+  const projectsRef = useRef(projects); projectsRef.current = projects;
+  const filesRef = useRef(files); filesRef.current = files;
+
   useEffect(() => {
     if (projects.length > 0) {
       localStorage.setItem('nagarvaani_projects', JSON.stringify(projects));
     }
+    if (remoteApplyRef.current.projects) { remoteApplyRef.current.projects = false; return; }
+    if (stateLoadedRef.current && liveRef.current) live.putState('projects', projects).catch(() => showToast('Could not sync project changes to the server.', 'error'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects]);
 
   useEffect(() => {
@@ -763,6 +772,9 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (files.length > 0) {
       localStorage.setItem('nagarvaani_files', JSON.stringify(files));
     }
+    if (remoteApplyRef.current.files) { remoteApplyRef.current.files = false; return; }
+    if (stateLoadedRef.current && liveRef.current) live.putState('files', files).catch(() => showToast('Could not sync file changes to the server.', 'error'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files]);
 
   useEffect(() => {
@@ -839,9 +851,26 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     refreshLive();
     live.fetchMessages(label).then((r) => { if (!cancelled && r.messages) setMessages(r.messages); }).catch(() => {});
 
+    // Shared projects / e-files: take the server copy, or seed it from this dashboard if the server has none yet
+    stateLoadedRef.current = false;
+    live.fetchState().then(({ state }) => {
+      if (cancelled) return;
+      if (Array.isArray(state.projects)) { remoteApplyRef.current.projects = true; setProjects(state.projects as Project[]); }
+      else live.putState('projects', projectsRef.current).catch(() => {});
+      if (Array.isArray(state.files)) { remoteApplyRef.current.files = true; setFiles(state.files as DigitalFile[]); }
+      else live.putState('files', filesRef.current).catch(() => {});
+      stateLoadedRef.current = true;
+    }).catch(() => { stateLoadedRef.current = false; });
+
     const sock = live.connectSocket(token);
     socketRef.current = sock;
     sock.on('connect', () => sock.emit('register', label));
+    sock.on('state:updated', (m: { key: string; value: unknown[]; by?: string }) => {
+      if (m.key === 'projects') { remoteApplyRef.current.projects = true; setProjects(m.value as Project[]); }
+      else if (m.key === 'files') { remoteApplyRef.current.files = true; setFiles(m.value as DigitalFile[]); }
+      else return;
+      pushNotification({ type: 'info', text: `${m.by || 'Another dashboard'} updated ${m.key === 'projects' ? 'project monitoring' : 'e-files'}.` });
+    });
     sock.on('complaint:new', (c: Complaint) => {
       upsertComplaint(c);
       pushNotification({

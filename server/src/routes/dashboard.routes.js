@@ -272,4 +272,39 @@ router.post('/messages', protect, dashOnly, async (req, res) => {
   res.json({ message: msg });
 });
 
+// ── Shared dashboard state (projects, e-files): live between all dashboards ──
+// Persisted in public.dashboard_state when it exists, otherwise kept in memory.
+const STATE_KEYS = new Set(['projects', 'files']);
+const stateMem = new Map(); // key -> { value, by, at }
+let stateTableOk;
+
+router.get('/state', protect, dashOnly, async (req, res) => {
+  const out = {};
+  if (stateTableOk !== false) {
+    const { data, error } = await supabase.from('dashboard_state').select('key,value,updated_at');
+    if (!error) { stateTableOk = true; (data || []).forEach((r) => { out[r.key] = r.value; }); }
+    else stateTableOk = false;
+  }
+  for (const [k, v] of stateMem) if (!(k in out)) out[k] = v.value;
+  res.json({ state: out, persistent: stateTableOk === true });
+});
+
+router.put('/state/:key', protect, dashOnly, async (req, res) => {
+  const { key } = req.params;
+  const { value } = req.body;
+  if (!STATE_KEYS.has(key)) return res.status(400).json({ error: 'Unknown state key' });
+  if (!Array.isArray(value)) return res.status(400).json({ error: 'value must be a list' });
+  if (JSON.stringify(value).length > 2_000_000) return res.status(413).json({ error: 'State too large' });
+
+  const by = req.user.name || req.user.role || 'officer';
+  stateMem.set(key, { value, by, at: Date.now() });
+  if (stateTableOk !== false) {
+    const { error } = await supabase.from('dashboard_state').upsert({ key, value, updated_by: by, updated_at: new Date().toISOString() });
+    stateTableOk = !error;
+  }
+  const io = getIO();
+  if (io) io.to('dash').emit('state:updated', { key, value, by });
+  res.json({ success: true, persistent: stateTableOk === true });
+});
+
 export default router;
