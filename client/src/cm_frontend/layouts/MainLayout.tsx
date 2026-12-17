@@ -279,6 +279,11 @@ export const MainLayout: React.FC<Props> = ({ children }) => {
         </header>
 
         {/* Main scrollable content */}
+        {connection === 'connecting' && (
+          <div role="status" style={{ background: '#FFFBEB', color: '#92400E', borderBottom: '1px solid #FDE68A', padding: '7px 16px', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <RefreshCw size={14} className="animate-spin" /> Loading live grievance data… the server may take up to a minute to wake up.
+          </div>
+        )}
         <main className="main-scroll" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
           <div className="fade-in" style={{ maxWidth: 1600, margin: '0 auto', width: '100%' }}>{children}</div>
         </main>

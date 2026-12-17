@@ -112,14 +112,14 @@ async function loadUsers(ids) {
 // Mapped complaint list per scope, cached briefly; dropped whenever anything changes
 const scopeKey = (u) => [u.role, u.state || '', u.district || '', u.dept || ''].join('|');
 
-router.get('/complaints', protect, dashOnly, async (req, res) => {
-  try {
-    const key = scopeKey(req.user);
-    const hit = listCache.get(key);
-    if (hit && Date.now() - hit.at < LIST_TTL) return res.json(hit.payload);
-
+// Build (and cache) the mapped list for one scope. Concurrent callers share a single build.
+const inflight = new Map();
+function buildList(user) {
+  const key = scopeKey(user);
+  if (inflight.has(key)) return inflight.get(key);
+  const job = (async () => {
     const [rows, tlRes] = await Promise.all([
-      fetchAll(() => scoped(supabase.from('complaints').select('*').order('filed_at', { ascending: false, nullsFirst: false }), req.user)),
+      fetchAll(() => scoped(supabase.from('complaints').select('*').order('filed_at', { ascending: false, nullsFirst: false }), user)),
       supabase.from('complaint_timeline').select('*').order('created_at', { ascending: true }).limit(5000),
     ]);
 
@@ -133,9 +133,30 @@ router.get('/complaints', protect, dashOnly, async (req, res) => {
       if (c.description.length > 280) c.description = c.description.slice(0, 280) + '…';
       return c;
     });
-    const payload = { complaints, total: complaints.length, scope: req.user.role };
+    const payload = { complaints, total: complaints.length, scope: user.role };
     listCache.set(key, { at: Date.now(), payload });
-    res.json(payload);
+    return payload;
+  })().finally(() => inflight.delete(key));
+  inflight.set(key, job);
+  return job;
+}
+
+// Pre-load the statewide list at boot so the first dashboard open is instant
+export const warmDashboardCache = () =>
+  buildList({ role: 'central' }).then((p) => console.log(`⚡ Dashboard cache warmed (${p.total} complaints)`)).catch((e) => console.warn('Cache warm-up skipped:', e.message));
+
+router.get('/complaints', protect, dashOnly, async (req, res) => {
+  try {
+    const key = scopeKey(req.user);
+    const hit = listCache.get(key);
+    const age = hit ? Date.now() - hit.at : Infinity;
+    if (hit && age < LIST_TTL) return res.json(hit.payload);
+    // Stale-while-revalidate: answer instantly with the last list and refresh in the background
+    if (hit && age < 10 * 60 * 1000) {
+      buildList(req.user).catch(() => {});
+      return res.json(hit.payload);
+    }
+    res.json(await buildList(req.user));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
