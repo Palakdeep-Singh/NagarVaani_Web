@@ -120,9 +120,9 @@ export const MainLayout: React.FC<Props> = ({ children }) => {
           {/* Logged-in user info */}
           {currentUser && (
             <div className="sidebar-user-card">
-              <div className="sidebar-user-name">{currentUser.username}</div>
+              <div className="sidebar-user-name">{currentUser.displayName || currentUser.username}</div>
               <div className="sidebar-user-role">
-                {ROLE_LABELS[activeRole]}{activeDistrict && activeRole !== 'Chief Minister' ? ` · ${activeDistrict}` : ''}
+                {currentUser.designation || ROLE_LABELS[activeRole]}{activeRole === 'District Magistrate' && activeDistrict ? ` · ${activeDistrict}` : ''}
               </div>
             </div>
           )}

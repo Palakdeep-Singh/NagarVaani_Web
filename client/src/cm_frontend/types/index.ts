@@ -212,5 +212,7 @@ export interface UserProfile {
   username: string;
   role: 'Chief Minister' | 'District Magistrate' | 'Department Head';
   district?: DistrictName;
-  department?: 'Education & Schools' | 'Public Health' | 'PWD & Infrastructure';
+  department?: 'Education & Schools' | 'Public Health' | 'PWD & Infrastructure' | string;
+  displayName?: string;
+  designation?: string;
 }

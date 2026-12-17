@@ -97,21 +97,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (savedList) return JSON.parse(savedList);
 
     
-    const initialAccounts = {
-      cm: {
-        password: 'cm123',
-        profile: { username: 'cm', role: 'Chief Minister' as const }
-      },
-      newdelhidm: {
-        password: 'dm123',
-        profile: { username: 'newdelhidm', role: 'District Magistrate' as const, district: 'New Delhi' as const }
-      },
-      healthhead: {
-        password: 'dept123',
-        profile: { username: 'healthhead', role: 'Department Head' as const, department: 'Public Health' as const }
-      }
-    };
-    localStorage.setItem('nagarvaani_users', JSON.stringify(initialAccounts));
+    const initialAccounts: Record<string, { password: string; profile: UserProfile }> = {};
     return initialAccounts;
   });
 
@@ -841,7 +827,8 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return;
     }
     const token = live.getToken();
-    if (!token) { setConnection('offline'); return; }
+    // No server session (e.g. an old saved login): sign out instead of showing local sample data
+    if (!token) { setConnection('offline'); setCurrentUser(null); localStorage.removeItem('nagarvaani_user'); return; }
 
     let cancelled = false;
     setConnection('connecting');
@@ -1171,40 +1158,11 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setProjects((prev) => [...prev, proj]);
   };
 
-  const loginUser = (username: string, password: string): boolean => {
-    const userKey = username.trim().toLowerCase();
-    const account = registeredUsers[userKey];
-    if (account && account.password === password) {
-      // Obtain a server session in the background; the dashboard switches to live data when it arrives
-      live.dashLogin(userKey, password)
-        .then((r) => { live.setToken(r.token); setTokenVersion((v) => v + 1); })
-        .catch((err) => {
-          live.clearToken(); setConnection('offline');
-          showToast(err?.status === 401 || err?.status === 403
-            ? 'Signed in with demo data only: the server does not accept demo accounts. Use a government email account for live data.'
-            : 'Server not reachable — showing demo data. It may be waking up; use Force Sync to retry.', 'info');
-        });
-      setCurrentUser(account.profile);
-      localStorage.setItem('nagarvaani_user', JSON.stringify(account.profile));
-      
-      setActiveRole(account.profile.role);
-      if (account.profile.district) {
-        setActiveDistrict(account.profile.district);
-        setActiveTab('DistrictMinistry');
-      } else if (account.profile.department) {
-        setActiveDepartment(account.profile.department);
-        setActiveTab('OfficerWorkspace');
-      } else {
-        setActiveTab('Overview');
-      }
-      return true;
-    }
-    return false;
-  };
+  // Local demo accounts were removed: sign-in is always checked by the server against public.admins
+  const loginUser = (_username: string, _password: string): boolean => false;
 
-  /** Local demo accounts first, then real government accounts (email) against the server. */
+  /** Real government accounts (official email + password), verified by the server. */
   const loginWithServer = async (username: string, password: string): Promise<boolean> => {
-    if (loginUser(username, password)) return true;
     try {
       const r = await live.dashLogin(username.trim(), password);
       live.setToken(r.token);
@@ -1213,13 +1171,15 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         username: username.trim(),
         role: u.dashRole,
         district: u.dashRole === 'District Magistrate' ? (u.district || undefined) : undefined,
-        department: u.dashRole === 'Department Head' ? 'Public Health' : undefined,
+        department: u.dashRole === 'Department Head' ? ((u.dept || 'Public Health') as any) : undefined,
+        displayName: u.name,
+        designation: u.designation || undefined,
       };
       setCurrentUser(profile);
       localStorage.setItem('nagarvaani_user', JSON.stringify(profile));
       setActiveRole(profile.role);
       if (profile.district) { setActiveDistrict(profile.district); setActiveTab('DistrictMinistry'); }
-      else if (profile.department) { setActiveTab('OfficerWorkspace'); }
+      else if (profile.department) { setActiveDepartment(profile.department as any); setActiveTab('OfficerWorkspace'); }
       else setActiveTab('Overview');
       setTokenVersion((v) => v + 1);
       return true;

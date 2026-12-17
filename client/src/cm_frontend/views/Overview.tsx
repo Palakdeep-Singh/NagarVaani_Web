@@ -29,43 +29,44 @@ interface StatCardProps {
   good?: boolean; onClick?: () => void; hint?: string;
 }
 
-const StatCard: React.FC<StatCardProps> = ({ label, value, sub, accent, icon, trend, trendLabel, good, onClick, hint }) => (
-  <div role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} title={hint}
-    onClick={onClick} onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } : undefined}
-    className={`${onClick ? 'cursor-pointer ' : ''}bg-white rounded-2xl border border-[#E5E7EB] shadow-sm p-6 hover:shadow-md transition-all relative overflow-hidden group hover:-translate-y-0.5`}>
-    {accent === 'red' && <div className="absolute top-0 left-0 w-full h-1 bg-[#DC2626]" />}
-    {accent === 'amber' && <div className="absolute top-0 left-0 w-full h-1 bg-[#F59E0B]" />}
-    {accent === 'green' && <div className="absolute top-0 left-0 w-full h-1 bg-[#16A34A]" />}
-    {accent === 'blue' && <div className="absolute top-0 left-0 w-full h-1 bg-[#2563EB]" />}
-    {accent === 'purple' && <div className="absolute top-0 left-0 w-full h-1 bg-[#7C3AED]" />}
+const ACCENTS: Record<string, { bar: string; chip: string }> = {
+  red:    { bar: '#DC2626', chip: 'bg-[#FEF2F2] text-[#DC2626]' },
+  amber:  { bar: '#F59E0B', chip: 'bg-[#FFFBEB] text-[#D97706]' },
+  green:  { bar: '#16A34A', chip: 'bg-[#F0FDF4] text-[#16A34A]' },
+  purple: { bar: '#7C3AED', chip: 'bg-[#F5F3FF] text-[#7C3AED]' },
+  blue:   { bar: '#2563EB', chip: 'bg-[#EFF6FF] text-[#2563EB]' },
+};
 
-    <div className="flex justify-between items-start mb-4">
-      <div className={`p-2.5 rounded-xl ${
-        accent === 'red' ? 'bg-[#FEF2F2] text-[#DC2626]' : 
-        accent === 'amber' ? 'bg-[#FFFBEB] text-[#F59E0B]' :
-        accent === 'green' ? 'bg-[#F0FDF4] text-[#16A34A]' :
-        accent === 'purple' ? 'bg-[#F3E8FF] text-[#7C3AED]' :
-        'bg-[#EFF6FF] text-[#2563EB]'
-      }`}>
-        {icon}
-      </div>
-      {trend && trendLabel && (
-        <div className={`flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-full ${
-          (good ? trend === 'up' : trend !== 'up') ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'
-        }`}>
-          {trend === 'up' ? <TrendingUp size={12} /> : <TrendingUp size={12} style={{ transform: 'scaleY(-1)' }} />}
-          {trendLabel}
+// Compact KPI tile: icon chip, figure + label, and a small trend badge
+const StatCard: React.FC<StatCardProps> = ({ label, value, sub, accent, icon, trend, trendLabel, good, onClick, hint }) => {
+  const ac = ACCENTS[accent] || ACCENTS.blue;
+  const positive = good ? trend === 'up' : trend !== 'up';
+  return (
+    <div
+      role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} title={hint}
+      onClick={onClick}
+      onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } : undefined}
+      className={`${onClick ? 'cursor-pointer ' : ''}bg-white rounded-xl border border-[#E5E7EB] shadow-sm px-4 py-3 hover:shadow-md hover:border-slate-300 transition-all relative overflow-hidden`}
+      style={{ borderLeft: `3px solid ${ac.bar}` }}
+    >
+      <div className="flex items-center gap-3">
+        <div className={`shrink-0 w-9 h-9 rounded-lg flex items-center justify-center ${ac.chip}`}>{icon}</div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">{label}</div>
+          <div className="flex items-baseline gap-2">
+            <span className="text-xl font-extrabold text-slate-900 tracking-tight leading-tight tabular-nums">{value}</span>
+            {trend && trendLabel && (
+              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${positive ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}>
+                {trendLabel}
+              </span>
+            )}
+          </div>
         </div>
-      )}
+      </div>
+      {sub && <div className="text-[11px] text-slate-400 font-medium mt-1.5 truncate" title={sub}>{sub}</div>}
     </div>
-    
-    <div>
-      <div className="text-[#111827] font-extrabold text-3xl tracking-tight mb-1">{value}</div>
-      <div className="text-[#6B7280] text-xs font-semibold uppercase tracking-wider">{label}</div>
-      {sub && <div className="text-[#9CA3AF] text-[11px] mt-1.5 font-medium">{sub}</div>}
-    </div>
-  </div>
-);
+  );
+};
 
 export const Overview: React.FC = () => {
   const { complaints, activeRole, activeDistrict, activeDepartment, updateComplaintStatus, districtList, refreshLive, connection, showToast } = useStore();
@@ -360,26 +361,26 @@ export const Overview: React.FC = () => {
       )}
 
       {/* KPI cards — real numbers for this role's scope; click a card to see the matching grievances */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-6">
-        <StatCard label="Total Volume" value={total.toLocaleString('en-IN')} sub={weekTrend ? `${weekTrend.cur} new in the last 7 days` : 'All grievances in scope'} accent="blue" icon={<FileText size={20} />}
+      <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+        <StatCard label="Total Volume" value={total.toLocaleString('en-IN')} sub={weekTrend ? `${weekTrend.cur} new in the last 7 days` : 'All grievances in scope'} accent="blue" icon={<FileText size={17} />}
           trend={weekTrend ? (weekTrend.pct >= 0 ? 'up' : 'down') : undefined} trendLabel={weekTrend ? `${weekTrend.pct >= 0 ? '+' : ''}${weekTrend.pct}% wk` : undefined}
           onClick={() => drill('All')} hint="Show all grievances" />
-        <StatCard label="Resolution Rate" value={`${resolutionPct}%`} sub={`${resolved.toLocaleString('en-IN')} of ${total.toLocaleString('en-IN')} resolved`} accent="green" icon={<CheckCircle2 size={20} />}
+        <StatCard label="Resolution Rate" value={`${resolutionPct}%`} sub={`${resolved.toLocaleString('en-IN')} of ${total.toLocaleString('en-IN')} resolved`} accent="green" icon={<CheckCircle2 size={17} />}
           good trend={resolutionPct >= 50 ? 'up' : 'down'} trendLabel={resolutionPct >= 50 ? 'On target' : 'Below 50%'}
           onClick={() => drill('Resolved')} hint="Show resolved grievances" />
-        <StatCard label="SLA Compliance" value={`${slaCompliancePct}%`} sub={`${slaBreachCount.toLocaleString('en-IN')} open beyond the 21-day limit`} accent="purple" icon={<ShieldAlert size={20} />}
+        <StatCard label="SLA Compliance" value={`${slaCompliancePct}%`} sub={`${slaBreachCount.toLocaleString('en-IN')} open beyond the 21-day limit`} accent="purple" icon={<ShieldAlert size={17} />}
           good trend={slaCompliancePct >= 80 ? 'up' : 'down'} trendLabel={slaCompliancePct >= 80 ? 'Healthy' : 'At risk'}
           onClick={goSla} hint="Jump to the SLA breach tracker" />
-        <StatCard label="Emergency" value={emergency.toLocaleString('en-IN')} sub="Unresolved, 2-hour SLA" accent="red" icon={<AlertTriangle size={20} />}
+        <StatCard label="Emergency" value={emergency.toLocaleString('en-IN')} sub="Unresolved, 2-hour SLA" accent="red" icon={<AlertTriangle size={17} />}
           trend={emergency > 0 ? 'up' : undefined} trendLabel={emergency > 0 ? 'Act now' : undefined}
           onClick={() => drill('All', 'Emergency')} hint="Show unresolved emergency grievances" />
-        <StatCard label="Pending Triage" value={pending.toLocaleString('en-IN')} sub="Not yet assigned" accent="amber" icon={<Clock size={20} />}
+        <StatCard label="Pending Triage" value={pending.toLocaleString('en-IN')} sub="Not yet assigned" accent="amber" icon={<Clock size={17} />}
           onClick={() => drill('Pending')} hint="Show pending grievances" />
-        <StatCard label="Active Work" value={active.toLocaleString('en-IN')} sub="In progress" accent="blue" icon={<Activity size={20} />}
+        <StatCard label="Active Work" value={active.toLocaleString('en-IN')} sub="In progress" accent="blue" icon={<Activity size={17} />}
           onClick={() => drill('Active')} hint="Show grievances in progress" />
-        <StatCard label="Escalated" value={escalated.toLocaleString('en-IN')} sub="Chief Secretary / CM review" accent="amber" icon={<ShieldAlert size={20} />}
+        <StatCard label="Escalated" value={escalated.toLocaleString('en-IN')} sub="Chief Secretary / CM review" accent="amber" icon={<ShieldAlert size={17} />}
           onClick={() => drill('Escalated')} hint="Show escalated grievances" />
-        <StatCard label="SLA Breached" value={slaBreachCount.toLocaleString('en-IN')} sub={`${slaBreachPct}% of open cases`} accent="red" icon={<Clock size={20} />}
+        <StatCard label="SLA Breached" value={slaBreachCount.toLocaleString('en-IN')} sub={`${slaBreachPct}% of open cases`} accent="red" icon={<Clock size={17} />}
           onClick={goSla} hint="Jump to the SLA breach tracker" />
       </div>
 

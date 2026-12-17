@@ -45,7 +45,7 @@ async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 2000
 export interface DashLoginResult {
   token: string;
   user: { role: 'central' | 'district' | 'state'; dashRole: 'Chief Minister' | 'District Magistrate' | 'Department Head';
-          district?: string | null; state?: string | null; dept?: string; name?: string };
+          district?: string | null; state?: string | null; dept?: string | null; name?: string; designation?: string | null };
 }
 
 export const dashLogin = (username: string, password: string) =>

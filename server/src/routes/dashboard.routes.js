@@ -20,40 +20,27 @@ import {
 
 const router = Router();
 
-// ── Demo accounts (the credentials shown on the login page) ──────────────────
-// Only active outside production unless DASHBOARD_DEMO_LOGIN=true is set explicitly.
-const demoEnabled = () =>
-  process.env.DASHBOARD_DEMO_LOGIN ? process.env.DASHBOARD_DEMO_LOGIN === 'true' : process.env.NODE_ENV !== 'production';
-
-const DEMO = {
-  cm:         { password: 'cm123',    claims: { role: 'central', dashRole: 'Chief Minister', name: 'Chief Minister' } },
-  newdelhidm: { password: 'dm123',    claims: { role: 'district', district: 'New Delhi', dashRole: 'District Magistrate', name: 'New Delhi DM' } },
-  healthhead: { password: 'dept123',  claims: { role: 'state', dept: 'Health & Family Welfare', dashRole: 'Department Head', name: 'Director Health Services' } },
-};
-
 const sign = (claims) => generateToken({ ...claims, dashboard: true });
 
+// Dashboard sign-in: real government accounts only (public.admins, email + password)
 router.post('/login', async (req, res) => {
   try {
-    const username = String(req.body.username || '').trim().toLowerCase();
+    const email = String(req.body.username || req.body.email || '').trim().toLowerCase();
     const password = String(req.body.password || '');
-    if (!username || !password) return res.status(400).json({ error: 'Username and password required' });
+    if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
+    if (!email.includes('@')) return res.status(401).json({ error: 'Sign in with your official email address' });
 
-    if (DEMO[username]) {
-      if (!demoEnabled()) return res.status(403).json({ error: 'Demo logins are disabled on this server' });
-      if (DEMO[username].password !== password) return res.status(401).json({ error: 'Invalid credentials' });
-      const claims = DEMO[username].claims;
-      return res.json({ success: true, token: sign({ ...claims, adminId: `demo-${username}` }), user: claims });
-    }
+    const r = await adminLoginService(email, password);
+    const a = r.admin;
+    const dashRole = a.role === 'central' ? 'Chief Minister' : a.role === 'district' ? 'District Magistrate' : 'Department Head';
 
-    if (username.includes('@')) {
-      const r = await adminLoginService(username, password);
-      const a = r.admin;
-      const dashRole = a.role === 'central' ? 'Chief Minister' : a.role === 'district' ? 'District Magistrate' : 'Department Head';
-      const claims = { adminId: a.id, role: a.role, state: a.state || null, district: a.district || null, dashRole, name: a.name };
-      return res.json({ success: true, token: sign(claims), user: claims });
-    }
-    return res.status(401).json({ error: 'Invalid credentials' });
+    // Optional department binding (admins.department) — ignored if the column has not been added yet
+    let dept = null;
+    const dr = await supabase.from('admins').select('department').eq('id', a.id).maybeSingle();
+    if (!dr.error && dr.data?.department) dept = dr.data.department;
+
+    const claims = { adminId: a.id, role: a.role, state: a.state || null, district: a.district || null, dept, dashRole, name: a.name, designation: a.designation || null };
+    return res.json({ success: true, token: sign(claims), user: claims });
   } catch (e) {
     res.status(401).json({ error: e.message || 'Invalid credentials' });
   }
