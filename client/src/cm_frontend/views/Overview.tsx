@@ -9,6 +9,7 @@ import {
   Info, Activity, Eye, ChevronRight, User, Brain, Search, ArrowUpRight
 } from 'lucide-react';
 import type { Complaint, DistrictName } from '../types';
+import * as liveApi from '../services/liveApi';
 
 const STATUS_ORDER = ['Pending', 'Active', 'Escalated', 'Resolved'];
 
@@ -25,10 +26,13 @@ function PriorityDot({ priority }: { priority: string }) {
 interface StatCardProps {
   label: string; value: string | number; sub?: string; accent: string;
   icon: React.ReactNode; trend?: 'up' | 'down' | 'neutral'; trendLabel?: string;
+  good?: boolean; onClick?: () => void; hint?: string;
 }
 
-const StatCard: React.FC<StatCardProps> = ({ label, value, sub, accent, icon, trend, trendLabel }) => (
-  <div className="bg-white rounded-2xl border border-[#E5E7EB] shadow-sm p-6 hover:shadow-md transition-all relative overflow-hidden group hover:-translate-y-0.5">
+const StatCard: React.FC<StatCardProps> = ({ label, value, sub, accent, icon, trend, trendLabel, good, onClick, hint }) => (
+  <div role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} title={hint}
+    onClick={onClick} onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } : undefined}
+    className={`${onClick ? 'cursor-pointer ' : ''}bg-white rounded-2xl border border-[#E5E7EB] shadow-sm p-6 hover:shadow-md transition-all relative overflow-hidden group hover:-translate-y-0.5`}>
     {accent === 'red' && <div className="absolute top-0 left-0 w-full h-1 bg-[#DC2626]" />}
     {accent === 'amber' && <div className="absolute top-0 left-0 w-full h-1 bg-[#F59E0B]" />}
     {accent === 'green' && <div className="absolute top-0 left-0 w-full h-1 bg-[#16A34A]" />}
@@ -47,9 +51,9 @@ const StatCard: React.FC<StatCardProps> = ({ label, value, sub, accent, icon, tr
       </div>
       {trend && trendLabel && (
         <div className={`flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-full ${
-          trend === 'up' ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
+          (good ? trend === 'up' : trend !== 'up') ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'
         }`}>
-          {trend === 'up' ? <TrendingUp size={12} /> : null}
+          {trend === 'up' ? <TrendingUp size={12} /> : <TrendingUp size={12} style={{ transform: 'scaleY(-1)' }} />}
           {trendLabel}
         </div>
       )}
@@ -88,16 +92,42 @@ export const Overview: React.FC = () => {
     return Math.floor((Date.now() - new Date(dateStr).getTime()) / 86400000);
   };
 
-  const slaBreachedComplaints = complaints.filter(c => c.status !== 'Resolved' && getDaysOpen(c.dateFiled) > 21);
+  // KPIs describe what this role is allowed to see (a DM sees their district, a department head their department)
+  const scope = complaints.filter(c => isDM ? c.district === activeDistrict : isDept ? c.department === activeDepartment : true);
+
+  const slaBreachedComplaints = scope.filter(c => c.status !== 'Resolved' && getDaysOpen(c.dateFiled) > 21);
   const slaBreachCount = slaBreachedComplaints.length;
-  
-  const total = complaints.length;
-  const pending = complaints.filter(c => c.status === 'Pending').length;
-  const escalated = complaints.filter(c => c.status === 'Escalated').length;
-  const active = complaints.filter(c => c.status === 'Active').length;
-  const emergency = complaints.filter(c => c.priority === 'Emergency' && c.status !== 'Resolved').length;
-  
+
+  const total = scope.length;
+  const pending = scope.filter(c => c.status === 'Pending').length;
+  const escalated = scope.filter(c => c.status === 'Escalated').length;
+  const active = scope.filter(c => c.status === 'Active').length;
+  const resolved = scope.filter(c => c.status === 'Resolved').length;
+  const emergency = scope.filter(c => c.priority === 'Emergency' && c.status !== 'Resolved').length;
+
   const slaBreachPct = total > 0 ? Math.round((slaBreachCount / total) * 100) : 0;
+  const slaCompliancePct = total > 0 ? 100 - slaBreachPct : 100;
+  const resolutionPct = total > 0 ? Math.round((resolved / total) * 100) : 0;
+
+  // Real week-on-week movement in new grievances (this 7 days vs the 7 before)
+  const weekTrend = (() => {
+    const now = Date.now();
+    const day = 86400000;
+    const inRange = (c: Complaint, from: number, to: number) => { const t = new Date(c.dateFiled).getTime(); return t >= now - to * day && t < now - from * day; };
+    const cur = scope.filter(c => inRange(c, 0, 7)).length;
+    const prev = scope.filter(c => inRange(c, 7, 14)).length;
+    if (cur === 0 && prev === 0) return null;
+    const pct = prev === 0 ? 100 : Math.round(((cur - prev) / prev) * 100);
+    return { cur, prev, pct };
+  })();
+
+  // Clicking a KPI card drills into the matching complaints
+  const drill = (status: string, priority = 'All') => {
+    setNlQuery(''); setFilterDistrict('All'); setFilterStatus(status); setFilterPriority(priority);
+    setActiveSection('complaints');
+    setTimeout(() => document.getElementById('complaint-list-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+  };
+  const goSla = () => document.getElementById('sla-tracker')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
   // NL Query parser for live search
   const parseNlQuery = (c: Complaint) => {
@@ -135,8 +165,11 @@ export const Overview: React.FC = () => {
   };
 
   const filteredComplaints = complaints.filter(c => {
-    if (isDM) return c.district === activeDistrict && (filterPriority === 'All' || c.priority === filterPriority);
-    if (isDept) return c.department === activeDepartment && (filterPriority === 'All' || c.priority === filterPriority);
+    if (isDM || isDept) {
+      return (isDM ? c.district === activeDistrict : c.department === activeDepartment)
+        && (filterPriority === 'All' || c.priority === filterPriority)
+        && (filterStatus === 'All' || c.status === filterStatus);
+    }
     
     // Apply NL filter first if present
     if (nlQuery.trim()) {
@@ -198,7 +231,9 @@ export const Overview: React.FC = () => {
     setSyncing(true);
     try {
       const ok = await refreshLive();
-      showToast(ok ? 'Synced with the live grievance database.' : 'Could not reach the live database — sign in with a government account, or retry in a moment.', ok ? 'success' : 'error');
+      showToast(ok ? 'Synced with the live grievance database.'
+        : !liveApi.getToken() ? 'Not connected: this server does not accept demo accounts. Sign in with a government email account (or enable DASHBOARD_DEMO_LOGIN on the server).'
+        : 'The live database did not respond — the server may be waking up. Retry in a few seconds.', ok ? 'success' : 'error');
     } finally { setSyncing(false); }
   };
 
@@ -323,14 +358,28 @@ export const Overview: React.FC = () => {
         </div>
       )}
 
-      {/* Premium KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6 mb-6">
-        <StatCard label="Total Volume" value={total.toLocaleString('en-IN')} sub="Current cycle" accent="blue" icon={<FileText size={20} />} trend="up" trendLabel="+5%" />
-        <StatCard label="Pending Triage" value={pending.toLocaleString('en-IN')} sub="Unassigned cases" accent="amber" icon={<Clock size={20} />} trend="up" trendLabel="+12" />
-        <StatCard label="Active Work" value={active.toLocaleString('en-IN')} sub="In progress" accent="blue" icon={<Activity size={20} />} />
-        <StatCard label="Escalated" value={escalated.toLocaleString('en-IN')} sub="CS / CM review" accent="amber" icon={<ShieldAlert size={20} />} trend="up" trendLabel="Critical" />
-        <StatCard label="SLA Breach Rate" value={`${slaBreachPct}%`} sub={`${slaBreachCount} cases breached`} accent="red" icon={<AlertTriangle size={20} />} trend="down" trendLabel="Warning" />
-        <StatCard label="Emergency" value={emergency.toLocaleString('en-IN')} sub="< 2hr SLA" accent="red" icon={<CheckCircle2 size={20} />} />
+      {/* KPI cards — real numbers for this role's scope; click a card to see the matching grievances */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-6">
+        <StatCard label="Total Volume" value={total.toLocaleString('en-IN')} sub={weekTrend ? `${weekTrend.cur} new in the last 7 days` : 'All grievances in scope'} accent="blue" icon={<FileText size={20} />}
+          trend={weekTrend ? (weekTrend.pct >= 0 ? 'up' : 'down') : undefined} trendLabel={weekTrend ? `${weekTrend.pct >= 0 ? '+' : ''}${weekTrend.pct}% wk` : undefined}
+          onClick={() => drill('All')} hint="Show all grievances" />
+        <StatCard label="Resolution Rate" value={`${resolutionPct}%`} sub={`${resolved.toLocaleString('en-IN')} of ${total.toLocaleString('en-IN')} resolved`} accent="green" icon={<CheckCircle2 size={20} />}
+          good trend={resolutionPct >= 50 ? 'up' : 'down'} trendLabel={resolutionPct >= 50 ? 'On target' : 'Below 50%'}
+          onClick={() => drill('Resolved')} hint="Show resolved grievances" />
+        <StatCard label="SLA Compliance" value={`${slaCompliancePct}%`} sub={`${slaBreachCount.toLocaleString('en-IN')} open beyond the 21-day limit`} accent="purple" icon={<ShieldAlert size={20} />}
+          good trend={slaCompliancePct >= 80 ? 'up' : 'down'} trendLabel={slaCompliancePct >= 80 ? 'Healthy' : 'At risk'}
+          onClick={goSla} hint="Jump to the SLA breach tracker" />
+        <StatCard label="Emergency" value={emergency.toLocaleString('en-IN')} sub="Unresolved, 2-hour SLA" accent="red" icon={<AlertTriangle size={20} />}
+          trend={emergency > 0 ? 'up' : undefined} trendLabel={emergency > 0 ? 'Act now' : undefined}
+          onClick={() => drill('All', 'Emergency')} hint="Show unresolved emergency grievances" />
+        <StatCard label="Pending Triage" value={pending.toLocaleString('en-IN')} sub="Not yet assigned" accent="amber" icon={<Clock size={20} />}
+          onClick={() => drill('Pending')} hint="Show pending grievances" />
+        <StatCard label="Active Work" value={active.toLocaleString('en-IN')} sub="In progress" accent="blue" icon={<Activity size={20} />}
+          onClick={() => drill('Active')} hint="Show grievances in progress" />
+        <StatCard label="Escalated" value={escalated.toLocaleString('en-IN')} sub="Chief Secretary / CM review" accent="amber" icon={<ShieldAlert size={20} />}
+          onClick={() => drill('Escalated')} hint="Show escalated grievances" />
+        <StatCard label="SLA Breached" value={slaBreachCount.toLocaleString('en-IN')} sub={`${slaBreachPct}% of open cases`} accent="red" icon={<Clock size={20} />}
+          onClick={goSla} hint="Jump to the SLA breach tracker" />
       </div>
 
       {/* Natural Language Query Search Bar */}
@@ -445,7 +494,7 @@ export const Overview: React.FC = () => {
         </div>
 
         {/* SLA Breach Tracker - 40% */}
-        <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
+        <div id="sla-tracker" className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
           <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5 mb-4">
             <Clock size={14} className="text-rose-500" />
             SLA Breach Tracker
