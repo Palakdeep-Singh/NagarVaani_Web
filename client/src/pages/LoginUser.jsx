@@ -44,9 +44,14 @@ export default function LoginUser({ onBack, onAdmin }) {
   const [twilioError, setTwilioError] = useState('');
   const [otpMode, setOtpMode] = useState('dev');
   const [resendTimer, setResendTimer] = useState(0);
+  const [needOtp, setNeedOtp] = useState(true);       // server: is SMS verification required to register?
+  const [resetMethod, setResetMethod] = useState('identity'); // 'identity' (Aadhaar + DOB) | 'otp'
+  const [aadhaar, setAadhaar] = useState('');
+  const [dob, setDob] = useState('');
 
   useEffect(() => {
     API.get('/api/auth/otp/mode').then(res => setOtpMode(res.data.mode)).catch(() => {});
+    API.get('/api/auth/config').then(res => setNeedOtp(res.data.otpRequired !== false)).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -65,6 +70,7 @@ export default function LoginUser({ onBack, onAdmin }) {
     setView(v); setStep('phone'); clearError();
     setPassword(''); setOtp(''); setNewPw(''); setConfirmPw('');
     setDevOtp(''); setTwilioError(''); setResendTimer(0);
+    setAadhaar(''); setDob(''); setResetMethod('identity');
     if (!keepPhone) setPhone('');
   };
 
@@ -155,6 +161,44 @@ export default function LoginUser({ onBack, onAdmin }) {
     }
   };
 
+  // Register without SMS (server has REQUIRE_PHONE_OTP=false)
+  const startRegister = async () => {
+    clearError();
+    if (!/^[6-9]\d{9}$/.test(phone)) return setError('Enter a valid 10-digit mobile number');
+    setLoading(true);
+    try {
+      const res = await API.post('/api/auth/register/start', { phone });
+      setRegisterToken(res.data.registerToken);
+      setStep('register-form');
+    } catch (e) {
+      showError(e, 'Could not start registration');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Set / reset password with Aadhaar + date of birth (no SMS)
+  const submitIdentityReset = async () => {
+    clearError();
+    if (!/^[6-9]\d{9}$/.test(phone)) return setError('Enter a valid 10-digit mobile number');
+    if (!/^\d{12}$/.test(aadhaar)) return setError('Enter your 12-digit Aadhaar number');
+    if (!dob) return setError('Enter your date of birth');
+    const problem = pwProblem(newPw);
+    if (problem) return setError(problem);
+    if (newPw !== confirmPw) return setError('Passwords do not match');
+    setLoading(true);
+    try {
+      const res = await API.post('/api/auth/password/reset-identity', {
+        phone, aadhaar_number: aadhaar, date_of_birth: dob, password: newPw,
+      });
+      loginCitizen(res.data.user || res.data, res.data.token);
+    } catch (e) {
+      showError(e, 'Could not reset password');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleRegisterSuccess = (data) => loginCitizen(data.user || data, data.token);
 
   const handleFastLogin = async (role) => {
@@ -184,11 +228,11 @@ export default function LoginUser({ onBack, onAdmin }) {
 
   const titles = {
     login: ['Citizen sign in', 'Sign in with your mobile number and password.'],
-    register: ['Create your account', step === 'phone' ? 'We will verify your mobile number with a one-time password.' : null],
-    reset: ['Set or reset password', step === 'phone' ? 'Verify your mobile number with an OTP, then choose a new password.' : null],
+    register: ['Create your account', step === 'phone' ? (needOtp ? 'We will verify your mobile number with a one-time password.' : 'Enter your mobile number to start.') : null],
+    reset: ['Set or reset password', resetMethod === 'identity' ? 'Confirm your identity with your Aadhaar number and date of birth, then choose a new password.' : (step === 'phone' ? 'Verify your mobile number with an OTP, then choose a new password.' : null)],
   };
   const [title, sub] = titles[view];
-  const showSteps = view !== 'login';
+  const showSteps = (view === 'register' && needOtp) || (view === 'reset' && resetMethod === 'otp');
 
   const OtpBlock = (
     <>
@@ -277,6 +321,9 @@ export default function LoginUser({ onBack, onAdmin }) {
                 {errorCode === 'not_registered' && (
                   <button type="button" className="cz-link" onClick={() => goView('register')}>Register →</button>
                 )}
+                {errorCode === 'sms_failed' && view === 'reset' && (
+                  <button type="button" className="cz-link" onClick={() => { setResetMethod('identity'); setStep('phone'); clearError(); }}>Use Aadhaar instead →</button>
+                )}
                 {error.includes('Government Official') && (
                   <button type="button" className="cz-link" onClick={switchToAdmin}>Go to Admin Login →</button>
                 )}
@@ -330,11 +377,11 @@ export default function LoginUser({ onBack, onAdmin }) {
                   id="cz-phone" className="cz-input" type="tel" inputMode="numeric" placeholder="9876543210"
                   value={phone} maxLength={10} autoFocus
                   onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); clearError(); }}
-                  onKeyDown={e => e.key === 'Enter' && sendOTP()}
+                  onKeyDown={e => e.key === 'Enter' && (needOtp ? sendOTP() : startRegister())}
                 />
               </div>
-              <button type="button" className="cz-submit" onClick={sendOTP} disabled={loading}>
-                {loading ? 'Sending OTP…' : 'Send OTP →'}
+              <button type="button" className="cz-submit" onClick={needOtp ? sendOTP : startRegister} disabled={loading}>
+                {needOtp ? (loading ? 'Sending OTP…' : 'Send OTP →') : (loading ? 'Please wait…' : 'Continue →')}
               </button>
               <div className="cz-row"><button type="button" className="cz-link" onClick={() => goView('login')}>← I already have an account</button></div>
             </>
@@ -356,7 +403,49 @@ export default function LoginUser({ onBack, onAdmin }) {
           )}
 
           {/* ───────────── RESET / SET PASSWORD ───────────── */}
-          {view === 'reset' && step === 'phone' && (
+          {view === 'reset' && resetMethod === 'identity' && (
+            <>
+              <label className="cz-label" htmlFor="cz-phone">Mobile number</label>
+              <div className="cz-phone">
+                <span className="cz-prefix">🇮🇳 +91</span>
+                <input
+                  id="cz-phone" className="cz-input" type="tel" inputMode="numeric" placeholder="9876543210"
+                  value={phone} maxLength={10} autoFocus
+                  onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); clearError(); }}
+                />
+              </div>
+              <label className="cz-label" htmlFor="cz-aadhaar">Aadhaar number</label>
+              <input id="cz-aadhaar" className="cz-input" type="text" inputMode="numeric" placeholder="12-digit Aadhaar"
+                value={aadhaar} maxLength={12} style={{ marginBottom: 16 }}
+                onChange={e => { setAadhaar(e.target.value.replace(/\D/g, '')); clearError(); }} />
+              <label className="cz-label" htmlFor="cz-dob">Date of birth</label>
+              <input id="cz-dob" className="cz-input" type="date" value={dob} style={{ marginBottom: 16 }}
+                onChange={e => { setDob(e.target.value); clearError(); }} />
+              <label className="cz-label" htmlFor="cz-newpw">New password</label>
+              <input id="cz-newpw" className="cz-input" type={showPw ? 'text' : 'password'} autoComplete="new-password"
+                placeholder="At least 8 characters, letters + numbers" value={newPw} style={{ marginBottom: 12 }}
+                onChange={e => { setNewPw(e.target.value); clearError(); }} />
+              <label className="cz-label" htmlFor="cz-confirmpw">Confirm new password</label>
+              <div className="cz-pw">
+                <input id="cz-confirmpw" className="cz-input" type={showPw ? 'text' : 'password'} autoComplete="new-password"
+                  placeholder="Re-enter password" value={confirmPw}
+                  onChange={e => { setConfirmPw(e.target.value); clearError(); }}
+                  onKeyDown={e => e.key === 'Enter' && submitIdentityReset()} />
+                <button type="button" className="cz-eye" onClick={() => setShowPw(!showPw)} aria-label={showPw ? 'Hide password' : 'Show password'}>
+                  {showPw ? '🙈' : '👁️'}
+                </button>
+              </div>
+              <button type="button" className="cz-submit" onClick={submitIdentityReset} disabled={loading}>
+                {loading ? 'Verifying…' : 'Save password & sign in →'}
+              </button>
+              <div className="cz-row">
+                <button type="button" className="cz-link" onClick={() => goView('login')}>← Back to sign in</button>
+                {needOtp && <button type="button" className="cz-link" onClick={() => { setResetMethod('otp'); clearError(); }}>Use SMS OTP instead</button>}
+              </div>
+            </>
+          )}
+
+          {view === 'reset' && resetMethod === 'otp' && step === 'phone' && (
             <>
               <label className="cz-label" htmlFor="cz-phone">Mobile number</label>
               <div className="cz-phone">
@@ -371,11 +460,14 @@ export default function LoginUser({ onBack, onAdmin }) {
               <button type="button" className="cz-submit" onClick={sendOTP} disabled={loading}>
                 {loading ? 'Sending OTP…' : 'Send OTP →'}
               </button>
-              <div className="cz-row"><button type="button" className="cz-link" onClick={() => goView('login')}>← Back to sign in</button></div>
+              <div className="cz-row">
+                <button type="button" className="cz-link" onClick={() => goView('login')}>← Back to sign in</button>
+                <button type="button" className="cz-link" onClick={() => { setResetMethod('identity'); clearError(); }}>Use Aadhaar instead</button>
+              </div>
             </>
           )}
 
-          {view === 'reset' && step === 'otp' && (
+          {view === 'reset' && resetMethod === 'otp' && step === 'otp' && (
             <>
               {OtpBlock}
               <label className="cz-label" htmlFor="cz-newpw" style={{ marginTop: 14 }}>New password</label>

@@ -10,6 +10,9 @@ import {
   registerUserService,
   loginCitizenService,
   resetPasswordService,
+  resetPasswordByIdentityService,
+  registerStartService,
+  otpRequired,
   getOTPMode,
   setOTPMode,
   fastLoginService,
@@ -77,6 +80,28 @@ router.post('/login', async (req, res) => {
   try {
     const { phone, password } = req.body;
     res.json(await loginCitizenService(phone, password));
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+});
+
+// ── What the login page should offer ────────────────────────────────────────
+router.get('/config', (req, res) => res.json({ otpRequired: otpRequired() }));
+
+// ── Register without SMS (only when REQUIRE_PHONE_OTP=false) ────────────────
+router.post('/register/start', async (req, res) => {
+  try {
+    res.json(await registerStartService(req.body.phone));
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+});
+
+// ── Set / reset password with Aadhaar + date of birth (no SMS) ──────────────
+router.post('/password/reset-identity', async (req, res) => {
+  try {
+    const { phone, aadhaar_number, date_of_birth, password } = req.body;
+    res.json(await resetPasswordByIdentityService(phone, aadhaar_number, date_of_birth, password));
   } catch (err) {
     res.status(err.status || 400).json({ error: err.message, code: err.code });
   }

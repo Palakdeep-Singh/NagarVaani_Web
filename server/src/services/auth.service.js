@@ -34,7 +34,6 @@ export const passwordProblem = (pw) => {
   return null;
 };
 const hashPassword = (pw) => bcrypt.hash(pw, 10);
-const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10); // equalises timing for unknown numbers
 
 // Basic brute-force protection: 5 wrong passwords per mobile number → 15 minute lock
 const attempts = new Map(); // phone -> { count, until }
@@ -144,9 +143,7 @@ export const loginCitizenService = async (phone, password) => {
   const { data: user } = await supabase.from('users').select('*').eq('phone', phone).single();
 
   if (!user) {
-    await bcrypt.compare(password, DUMMY_HASH);
-    recordFailure(phone);
-    throw fail('Invalid mobile number or password.', 401, 'invalid');
+    throw fail('No account found for this mobile number. Please register first.', 404, 'not_registered');
   }
   if (!user.password_hash) {
     throw fail('This account does not have a password yet. Verify your number with an OTP to set one.', 403, 'no_password');
@@ -185,6 +182,64 @@ export const resetPasswordService = async (phone, otp, newPassword) => {
   attempts.delete(phone);
   const token = signJWT({ userId: user.id, role: 'citizen' });
   return { success: true, token, user: decryptUserFields(user), role: 'citizen' };
+};
+
+
+// ── Is SMS verification required for registration? ────────────────────────────
+// Set REQUIRE_PHONE_OTP=false when no SMS provider is available. Numbers are then unverified.
+export const otpRequired = () => String(process.env.REQUIRE_PHONE_OTP ?? 'true').toLowerCase() !== 'false';
+
+// Registration entry when SMS is not required: same proof token, no OTP
+export const registerStartService = async (phone) => {
+  if (otpRequired()) throw fail('Verify your number with an OTP to register.', 400, 'otp_required');
+  if (!validPhone(phone)) throw fail('Enter a valid 10-digit mobile number.');
+  await assertNotAdminPhone(phone);
+  const { data: user } = await supabase.from('users').select('id').eq('phone', phone).single();
+  if (user) throw fail('This mobile number is already registered. Please sign in.', 409, 'already_registered');
+  const registerToken = jwt.sign({ phone, purpose: 'register' }, JWT_SECRET, { expiresIn: '60m' });
+  return { success: true, phone, needsRegister: true, registerToken };
+};
+
+// ── Set / reset password with Aadhaar + date of birth (no SMS needed) ────────
+const normDob = (v) => {
+  const t = String(v ?? '').trim();
+  const m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  const d = t.match(/^(\d{2})[\/-](\d{2})[\/-](\d{4})$/);
+  return d ? `${d[3]}-${d[2]}-${d[1]}` : t;
+};
+
+export const resetPasswordByIdentityService = async (phone, aadhaar, dob, newPassword) => {
+  if (!validPhone(phone)) throw fail('Enter a valid 10-digit mobile number.');
+  const problem = passwordProblem(newPassword);
+  if (problem) throw fail(problem);
+  if (!/^\d{12}$/.test(String(aadhaar || '').trim())) throw fail('Enter your 12-digit Aadhaar number.');
+  if (!dob) throw fail('Enter your date of birth.');
+
+  const key = `reset:${phone}`;
+  checkLock(key);
+  const mismatch = () => { recordFailure(key); return fail('The details do not match our records.', 401, 'identity_mismatch'); };
+
+  await assertNotAdminPhone(phone);
+  const { data: user } = await supabase.from('users').select('*').eq('phone', phone).single();
+  if (!user) throw fail('No account found for this mobile number. Please register first.', 404, 'not_registered');
+
+  const dec = decryptUserFields(user);
+  const aadhaarOk = user.aadhaar_number_index && user.aadhaar_number_index === blindIndex(String(aadhaar).trim());
+  const dobOk = dec.date_of_birth && normDob(dec.date_of_birth) === normDob(dob);
+  if (!aadhaarOk || !dobOk) throw mismatch();
+
+  const { error } = await supabase.from('users').update({ password_hash: await hashPassword(newPassword) }).eq('id', user.id);
+  if (error) {
+    if (error.code === '42703' || /password_hash/.test(error.message)) {
+      throw fail('Password login is not set up on the database yet (run server/sql/users_password.sql).', 503, 'db_not_ready');
+    }
+    throw fail(error.message, 500);
+  }
+  attempts.delete(key);
+  attempts.delete(phone);
+  const token = signJWT({ userId: user.id, role: 'citizen' });
+  return { success: true, token, user: dec, role: 'citizen' };
 };
 
 // ── Admin Login ───────────────────────────────────────────────────────────────
