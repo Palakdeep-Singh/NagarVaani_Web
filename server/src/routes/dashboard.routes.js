@@ -262,7 +262,9 @@ router.post('/messages', protect, dashOnly, async (req, res) => {
 // ── AI assistant proxy: the Groq key stays on the server (GROQ_API_KEY) ──────
 const aiHits = new Map(); // user -> [timestamps]
 router.post('/ai/chat', protect, dashOnly, async (req, res) => {
-  const key = process.env.GROQ_API_KEY;
+  // Tolerate pasted whitespace, quotes or a leading "Bearer "
+  const rawKey = process.env.GROQ_API_KEY || '';
+  const key = rawKey.trim().replace(/^["']|["']$/g, '').replace(/^Bearer\s+/i, '').trim();
   if (!key) return res.status(503).json({ error: 'AI assistant is not configured on the server (set GROQ_API_KEY).' });
 
   const who = String(req.user.adminId || req.user.name || 'anon');
@@ -290,7 +292,12 @@ router.post('/ai/chat', protect, dashOnly, async (req, res) => {
       }),
     });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) return res.status(502).json({ error: data?.error?.message || `AI provider error (${r.status})` });
+    if (!r.ok) {
+      const hint = r.status === 401
+        ? ` (key check: starts with gsk_ = ${key.startsWith('gsk_')}, length = ${key.length}; a Groq key is about 56 characters)`
+        : '';
+      return res.status(502).json({ error: (data?.error?.message || `AI provider error (${r.status})`) + hint });
+    }
     res.json({ content: data.choices?.[0]?.message?.content || '' });
   } catch (e) {
     res.status(502).json({ error: 'AI provider unreachable' });
