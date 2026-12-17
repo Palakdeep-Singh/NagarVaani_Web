@@ -8,6 +8,8 @@ import {
   verifyOTPService,
   adminLoginService,
   registerUserService,
+  loginCitizenService,
+  resetPasswordService,
   getOTPMode,
   setOTPMode,
   fastLoginService,
@@ -20,6 +22,10 @@ const router = express.Router();
 
 // ── Fast Login (dev only bypass) ─────────────────────────────────────────────
 router.post('/fast-login', async (req, res) => {
+  // Dev-only bypass: it issues a session for any role, so it must never be reachable in production.
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_FAST_LOGIN !== 'true') {
+    return res.status(403).json({ error: 'Fast login is disabled in production' });
+  }
   try {
     const { role } = req.body;
     const result = await fastLoginService(role);
@@ -38,7 +44,7 @@ router.post('/otp/send', async (req, res) => {
     const otp = await sendOTPService(phone);
     res.json({ success: true, ...(otp && { otp }) });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message, code: err.code });
   }
 });
 
@@ -50,19 +56,39 @@ router.post('/otp/verify', async (req, res) => {
     const result = await verifyOTPService(phone, otp);
     res.json(result);
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+});
+
+// ── Citizen login: mobile number + password ─────────────────────────────────
+router.post('/login', async (req, res) => {
+  try {
+    const { phone, password } = req.body;
+    res.json(await loginCitizenService(phone, password));
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+});
+
+// ── Set / reset password, proved with an OTP (also logs the citizen in) ─────
+router.post('/password/reset', async (req, res) => {
+  try {
+    const { phone, otp, password } = req.body;
+    res.json(await resetPasswordService(phone, otp, password));
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message, code: err.code });
   }
 });
 
 // ── Register ──────────────────────────────────────────────────────────────────
 router.post('/register', async (req, res) => {
   try {
-    const { phone, ...data } = req.body;
+    const { phone, registerToken, ...data } = req.body;
     if (!phone) return res.status(400).json({ error: 'Phone required' });
-    const result = await registerUserService(phone, data);
+    const result = await registerUserService(phone, data, registerToken);
     res.json(result);
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    res.status(err.status || 400).json({ error: err.message, code: err.code });
   }
 });
 
@@ -133,6 +159,7 @@ router.get('/otp/mode', (req, res) => {
 });
 
 router.post('/otp/mode', (req, res) => {
+  if (process.env.NODE_ENV === 'production') return res.status(403).json({ error: 'OTP mode is fixed in production' });
   const { mode } = req.body;
   if (!['dev', 'twilio'].includes(mode)) return res.status(400).json({ error: 'Invalid mode' });
   setOTPMode(mode);

@@ -1,11 +1,13 @@
 /**
- * LoginUser.jsx — Fixed
- * 
- * FIX 1: was calling login(res.data) — AuthContext exports loginCitizen, not login.
- *         That undefined call was silently crashing → "OTP verification failed".
- * 
- * FIX 2: After OTP verify succeeds, if server returns role=district/state/central
- *         that means an admin's phone was used. Block them and redirect to Admin Login.
+ * LoginUser.jsx — citizen sign in with MOBILE NUMBER + PASSWORD.
+ *
+ * Views
+ *   login     mobile + password            → POST /api/auth/login
+ *   register  mobile → OTP → profile form  → POST /api/auth/otp/send, /otp/verify, /register
+ *   reset     mobile → OTP + new password  → POST /api/auth/otp/send, /password/reset
+ *             (also how existing citizens who have no password yet set their first one)
+ *
+ * OTP is only used to prove ownership of a number (register / reset); it no longer logs anyone in.
  */
 import { useState, useContext, useEffect } from 'react';
 import API from '../api/api.js';
@@ -14,22 +16,36 @@ import RegisterForm from './RegisterForm.jsx';
 import Logo from '../components/Logo.jsx';
 import './LoginUser.css';
 
+const IS_DEV = !import.meta.env.PROD;
+
+const pwProblem = (pw) => {
+  if (!pw || pw.length < 8) return 'Password must be at least 8 characters.';
+  if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return 'Password must contain a letter and a number.';
+  return null;
+};
+
 export default function LoginUser({ onBack, onAdmin }) {
   const { loginCitizen, loginAdmin, switchToAdmin: ctxSwitchToAdmin } = useContext(AuthContext);
-  const switchToAdmin = onAdmin || ctxSwitchToAdmin; // FIX: loginCitizen not login
+  const switchToAdmin = onAdmin || ctxSwitchToAdmin;
 
-  const [step, setStep] = useState('phone');
+  const [view, setView] = useState('login');          // 'login' | 'register' | 'reset'
+  const [step, setStep] = useState('phone');          // 'phone' | 'otp' | 'register-form'
   const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [otp, setOtp] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
+  const [registerToken, setRegisterToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [devOtp, setDevOtp] = useState('');  // show OTP in dev mode without alert()
-  const [twilioError, setTwilioError] = useState(''); // show fallback warning
-  const [otpMode, setOtpMode] = useState('dev'); // 'dev' | 'twilio'
+  const [errorCode, setErrorCode] = useState('');
+  const [devOtp, setDevOtp] = useState('');
+  const [twilioError, setTwilioError] = useState('');
+  const [otpMode, setOtpMode] = useState('dev');
   const [resendTimer, setResendTimer] = useState(0);
 
   useEffect(() => {
-    // Fetch initial mode from server
     API.get('/api/auth/otp/mode').then(res => setOtpMode(res.data.mode)).catch(() => {});
   }, []);
 
@@ -39,104 +55,124 @@ export default function LoginUser({ onBack, onAdmin }) {
     return () => clearTimeout(t);
   }, [resendTimer]);
 
+  const showError = (e, fallback) => {
+    setError(e?.response?.data?.error || fallback);
+    setErrorCode(e?.response?.data?.code || '');
+  };
+  const clearError = () => { setError(''); setErrorCode(''); };
+
+  const goView = (v, keepPhone = true) => {
+    setView(v); setStep('phone'); clearError();
+    setPassword(''); setOtp(''); setNewPw(''); setConfirmPw('');
+    setDevOtp(''); setTwilioError(''); setResendTimer(0);
+    if (!keepPhone) setPhone('');
+  };
+
   const toggleOtpMode = async () => {
     const next = otpMode === 'dev' ? 'twilio' : 'dev';
     try {
       await API.post('/api/auth/otp/mode', { mode: next });
       setOtpMode(next);
-      setError('');
+      clearError();
     } catch (e) {
-      setError('Failed to switch OTP mode');
+      showError(e, 'Failed to switch OTP mode');
     }
   };
 
-  const sendOTP = async () => {
-    setError('');
-    setDevOtp('');
-    if (!/^[6-9]\d{9}$/.test(phone)) {
-      setError('Enter a valid 10-digit mobile number');
-      return;
+  // ── Sign in with password ───────────────────────────────────────────────────
+  const signIn = async () => {
+    clearError();
+    if (!/^[6-9]\d{9}$/.test(phone)) return setError('Enter a valid 10-digit mobile number');
+    if (!password) return setError('Enter your password');
+    setLoading(true);
+    try {
+      const res = await API.post('/api/auth/login', { phone, password });
+      loginCitizen(res.data.user || res.data, res.data.token);
+    } catch (e) {
+      showError(e, 'Sign in failed');
+    } finally {
+      setLoading(false);
     }
+  };
+
+  // ── OTP (register / reset) ──────────────────────────────────────────────────
+  const sendOTP = async () => {
+    clearError(); setDevOtp(''); setTwilioError('');
+    if (!/^[6-9]\d{9}$/.test(phone)) return setError('Enter a valid 10-digit mobile number');
     setLoading(true);
     try {
       const res = await API.post('/api/auth/otp/send', { phone });
-      // If server returns is_fallback: true (Twilio failed), show warning + OTP
       if (res.data.is_fallback) {
         setTwilioError(res.data.error || 'Trial account restricted');
         setDevOtp(res.data.otp);
       } else if (res.data.otp) {
-        // Dev mode
         setDevOtp(res.data.otp);
       }
       setStep('otp');
-      setResendTimer(30); // 30s cooldown
+      setResendTimer(30);
     } catch (e) {
-      setError(e.response?.data?.error || 'Failed to send OTP');
+      showError(e, 'Failed to send OTP');
     } finally {
       setLoading(false);
     }
   };
 
-  const verifyOTP = async () => {
-    setError('');
-    if (!/^\d{6}$/.test(otp)) {
-      setError('Enter the 6-digit OTP');
-      return;
-    }
+  // Register: verify the OTP, then show the profile form
+  const verifyForRegister = async () => {
+    clearError();
+    if (!/^\d{6}$/.test(otp)) return setError('Enter the 6-digit OTP');
     setLoading(true);
     try {
       const res = await API.post('/api/auth/otp/verify', { phone, otp });
-      const data = res.data;
-
-      // FIX 2: Block admin accounts from using citizen login
-      // If role is district/state/central, this is an admin — redirect them
-      const adminRoles = ['district', 'state', 'central'];
-      if (data.role && adminRoles.includes(data.role) && !data.needsRegister) {
-        setError('This phone is registered as a Government Official. Please use Admin Login.');
-        setStep('phone');
-        setOtp('');
-        return;
-      }
-
-      if (data.phoneVerified && !data.user && !data.token) {
-        // New user — go to registration
-        setStep('register');
+      if (res.data.needsRegister) {
+        setRegisterToken(res.data.registerToken);
+        setStep('register-form');
       } else {
-        // Existing citizen — login
-        // FIX 1: was login(data) — function is loginCitizen(userData, jwt)
-        loginCitizen(data.user || data, data.token);
+        setError('Could not start registration. Please try again.');
       }
     } catch (e) {
-      setError(e.response?.data?.error || 'OTP verification failed');
+      showError(e, 'OTP verification failed');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleRegisterSuccess = (data) => {
-    // Called by RegisterForm after successful registration
-    loginCitizen(data.user || data, data.token);
+  // Reset / first-time password: OTP + new password → signed in
+  const submitReset = async () => {
+    clearError();
+    if (!/^\d{6}$/.test(otp)) return setError('Enter the 6-digit OTP');
+    const problem = pwProblem(newPw);
+    if (problem) return setError(problem);
+    if (newPw !== confirmPw) return setError('Passwords do not match');
+    setLoading(true);
+    try {
+      const res = await API.post('/api/auth/password/reset', { phone, otp, password: newPw });
+      loginCitizen(res.data.user || res.data, res.data.token);
+    } catch (e) {
+      showError(e, 'Could not set password');
+    } finally {
+      setLoading(false);
+    }
   };
 
+  const handleRegisterSuccess = (data) => loginCitizen(data.user || data, data.token);
+
   const handleFastLogin = async (role) => {
-    setError('');
+    clearError();
     setLoading(true);
     try {
       const res = await API.post('/api/auth/fast-login', { role });
-      if (role === 'citizen') {
-        loginCitizen(res.data.user || res.data, res.data.token);
-      } else {
-        loginAdmin(res.data.admin || res.data, res.data.token);
-      }
+      if (role === 'citizen') loginCitizen(res.data.user || res.data, res.data.token);
+      else loginAdmin(res.data.admin || res.data, res.data.token);
     } catch (e) {
-      setError(e.response?.data?.error || `Fast login failed for ${role}`);
+      showError(e, `Fast login failed for ${role}`);
     } finally {
       setLoading(false);
     }
   };
 
-  if (step === 'register') {
-    return <RegisterForm phone={phone} onSuccess={handleRegisterSuccess} />;
+  if (step === 'register-form') {
+    return <RegisterForm phone={phone} registerToken={registerToken} onSuccess={handleRegisterSuccess} />;
   }
 
   const fastRoles = [
@@ -145,6 +181,44 @@ export default function LoginUser({ onBack, onAdmin }) {
     { role: 'state', label: 'State Admin', icon: '🏛️' },
     { role: 'central', label: 'Central Admin', icon: '👑' },
   ];
+
+  const titles = {
+    login: ['Citizen sign in', 'Sign in with your mobile number and password.'],
+    register: ['Create your account', step === 'phone' ? 'We will verify your mobile number with a one-time password.' : null],
+    reset: ['Set or reset password', step === 'phone' ? 'Verify your mobile number with an OTP, then choose a new password.' : null],
+  };
+  const [title, sub] = titles[view];
+  const showSteps = view !== 'login';
+
+  const OtpBlock = (
+    <>
+      {devOtp && (
+        <div className={`cz-dev ${twilioError ? 'warn' : ''}`}>
+          {twilioError && (
+            <div className="cz-dev-head">
+              ⚠️ Twilio restricted: {twilioError.includes('unverified') ? 'unverified number' : 'provider lag'}
+            </div>
+          )}
+          <div className="cz-dev-row">
+            <span>{twilioError ? 'Fallback code' : 'Dev OTP'}: <strong>{devOtp}</strong></span>
+            <button type="button" onClick={() => { setOtp(devOtp); setDevOtp(''); }}>Fill</button>
+          </div>
+        </div>
+      )}
+      <label className="cz-label" htmlFor="cz-otp">One-time password</label>
+      <input
+        id="cz-otp"
+        className="cz-input cz-otp"
+        type="text"
+        inputMode="numeric"
+        placeholder="• • • • • •"
+        value={otp}
+        onChange={e => { setOtp(e.target.value.replace(/\D/g, '')); clearError(); }}
+        maxLength={6}
+        autoFocus
+      />
+    </>
+  );
 
   return (
     <div className="cz-page">
@@ -159,7 +233,7 @@ export default function LoginUser({ onBack, onAdmin }) {
 
         <div>
           <h1 className="cz-hero">Your schemes, your complaints, one place.</h1>
-          <p className="cz-hero-sub">Sign in with your mobile number to track government schemes, milestones and the status of every grievance you raise.</p>
+          <p className="cz-hero-sub">Sign in with your mobile number and password to track government schemes, milestones and the status of every grievance you raise.</p>
           <ul className="cz-points">
             <li><span>📋</span> Find and apply for schemes you are eligible for</li>
             <li><span>📍</span> Track complaints with live status updates</li>
@@ -176,24 +250,33 @@ export default function LoginUser({ onBack, onAdmin }) {
         {onBack && <button type="button" className="cz-back" onClick={onBack}>← Back to Home</button>}
 
         <div className="cz-wrap">
-          <div className="cz-steps">
-            <span className={`cz-step ${step === 'phone' ? 'on' : 'done'}`}>1 · Mobile number</span>
-            <span className="cz-step-line" />
-            <span className={`cz-step ${step === 'otp' ? 'on' : ''}`}>2 · Verify OTP</span>
-          </div>
+          {showSteps && (
+            <div className="cz-steps">
+              <span className={`cz-step ${step === 'phone' ? 'on' : 'done'}`}>1 · Mobile number</span>
+              <span className="cz-step-line" />
+              <span className={`cz-step ${step === 'otp' ? 'on' : ''}`}>2 · {view === 'reset' ? 'OTP & new password' : 'Verify OTP'}</span>
+            </div>
+          )}
 
-          <h2 className="cz-title">{step === 'phone' ? 'Citizen sign in' : 'Enter the OTP'}</h2>
-          <p className="cz-sub">
-            {step === 'phone'
-              ? 'We will send a one-time password to your mobile number.'
-              : <>We sent a 6-digit code to <strong>+91 {phone}</strong>.</>}
-          </p>
+          <h2 className="cz-title">{title}</h2>
+          {step === 'otp'
+            ? <p className="cz-sub">We sent a 6-digit code to <strong>+91 {phone}</strong>.</p>
+            : <p className="cz-sub">{sub}</p>}
 
           {error && (
             <div className="cz-error">
               <span>⚠️</span>
               <span>
                 {error}
+                {errorCode === 'no_password' && (
+                  <button type="button" className="cz-link" onClick={() => goView('reset')}>Set a password →</button>
+                )}
+                {errorCode === 'already_registered' && (
+                  <button type="button" className="cz-link" onClick={() => goView('login')}>Sign in →</button>
+                )}
+                {errorCode === 'not_registered' && (
+                  <button type="button" className="cz-link" onClick={() => goView('register')}>Register →</button>
+                )}
                 {error.includes('Government Official') && (
                   <button type="button" className="cz-link" onClick={switchToAdmin}>Go to Admin Login →</button>
                 )}
@@ -201,68 +284,70 @@ export default function LoginUser({ onBack, onAdmin }) {
             </div>
           )}
 
-          {step === 'phone' && (
+          {/* ───────────── LOGIN ───────────── */}
+          {view === 'login' && (
+            <form onSubmit={e => { e.preventDefault(); signIn(); }}>
+              <label className="cz-label" htmlFor="cz-phone">Mobile number</label>
+              <div className="cz-phone">
+                <span className="cz-prefix">🇮🇳 +91</span>
+                <input
+                  id="cz-phone" className="cz-input" type="tel" inputMode="numeric" autoComplete="username"
+                  placeholder="9876543210" value={phone} maxLength={10} autoFocus
+                  onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); clearError(); }}
+                />
+              </div>
+
+              <label className="cz-label" htmlFor="cz-password">Password</label>
+              <div className="cz-pw">
+                <input
+                  id="cz-password" className="cz-input" type={showPw ? 'text' : 'password'} autoComplete="current-password"
+                  placeholder="Enter your password" value={password}
+                  onChange={e => { setPassword(e.target.value); clearError(); }}
+                />
+                <button type="button" className="cz-eye" onClick={() => setShowPw(!showPw)} aria-label={showPw ? 'Hide password' : 'Show password'}>
+                  {showPw ? '🙈' : '👁️'}
+                </button>
+              </div>
+
+              <button type="submit" className="cz-submit" disabled={loading}>
+                {loading ? 'Signing in…' : 'Sign in →'}
+              </button>
+
+              <div className="cz-row">
+                <button type="button" className="cz-link" onClick={() => goView('reset')}>Forgot password / first time?</button>
+                <button type="button" className="cz-link" onClick={() => goView('register', false)}>New citizen? Register</button>
+              </div>
+            </form>
+          )}
+
+          {/* ───────────── REGISTER ───────────── */}
+          {view === 'register' && step === 'phone' && (
             <>
               <label className="cz-label" htmlFor="cz-phone">Mobile number</label>
               <div className="cz-phone">
                 <span className="cz-prefix">🇮🇳 +91</span>
                 <input
-                  id="cz-phone"
-                  className="cz-input"
-                  type="tel"
-                  inputMode="numeric"
-                  placeholder="9876543210"
-                  value={phone}
-                  onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); setError(''); }}
+                  id="cz-phone" className="cz-input" type="tel" inputMode="numeric" placeholder="9876543210"
+                  value={phone} maxLength={10} autoFocus
+                  onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); clearError(); }}
                   onKeyDown={e => e.key === 'Enter' && sendOTP()}
-                  maxLength={10}
-                  autoFocus
                 />
               </div>
               <button type="button" className="cz-submit" onClick={sendOTP} disabled={loading}>
                 {loading ? 'Sending OTP…' : 'Send OTP →'}
               </button>
+              <div className="cz-row"><button type="button" className="cz-link" onClick={() => goView('login')}>← I already have an account</button></div>
             </>
           )}
 
-          {step === 'otp' && (
+          {view === 'register' && step === 'otp' && (
             <>
-              {devOtp && (
-                <div className={`cz-dev ${twilioError ? 'warn' : ''}`}>
-                  {twilioError && (
-                    <div className="cz-dev-head">
-                      ⚠️ Twilio restricted: {twilioError.includes('unverified') ? 'unverified number' : 'provider lag'}
-                    </div>
-                  )}
-                  <div className="cz-dev-row">
-                    <span>{twilioError ? 'Fallback code' : 'Dev OTP'}: <strong>{devOtp}</strong></span>
-                    <button type="button" onClick={() => { setOtp(devOtp); setDevOtp(''); }}>Fill</button>
-                  </div>
-                </div>
-              )}
-
-              <label className="cz-label" htmlFor="cz-otp">One-time password</label>
-              <input
-                id="cz-otp"
-                className="cz-input cz-otp"
-                type="text"
-                inputMode="numeric"
-                placeholder="• • • • • •"
-                value={otp}
-                onChange={e => { setOtp(e.target.value.replace(/\D/g, '')); setError(''); }}
-                onKeyDown={e => e.key === 'Enter' && verifyOTP()}
-                maxLength={6}
-                autoFocus
-              />
-              <button type="button" className="cz-submit" onClick={verifyOTP} disabled={loading}>
-                {loading ? 'Verifying…' : 'Verify & Sign in →'}
+              {OtpBlock}
+              <button type="button" className="cz-submit" onClick={verifyForRegister} disabled={loading}>
+                {loading ? 'Verifying…' : 'Verify & continue →'}
               </button>
-
               <div className="cz-row">
-                <button type="button" className="cz-link"
-                  onClick={() => { setStep('phone'); setOtp(''); setError(''); setDevOtp(''); setTwilioError(''); }}>
-                  ← Change number
-                </button>
+                <button type="button" className="cz-link" onClick={() => { setStep('phone'); setOtp(''); clearError(); setDevOtp(''); }}>← Change number</button>
                 {resendTimer > 0
                   ? <span className="cz-muted">Resend in {resendTimer}s</span>
                   : <button type="button" className="cz-link" onClick={sendOTP}>Resend OTP</button>}
@@ -270,25 +355,82 @@ export default function LoginUser({ onBack, onAdmin }) {
             </>
           )}
 
-          <div className="cz-mode">
-            <div>
-              <div className="cz-mode-title">OTP service: {otpMode === 'twilio' ? 'Live SMS (Twilio)' : 'Local dev'}</div>
-              <div className="cz-muted">{otpMode === 'twilio' ? 'Real SMS delivery is active' : 'A virtual OTP is shown for testing'}</div>
-            </div>
-            <button type="button" className={`cz-switch ${otpMode === 'twilio' ? 'on' : ''}`} onClick={toggleOtpMode}
-              aria-label="Toggle OTP service mode"><span /></button>
-          </div>
+          {/* ───────────── RESET / SET PASSWORD ───────────── */}
+          {view === 'reset' && step === 'phone' && (
+            <>
+              <label className="cz-label" htmlFor="cz-phone">Mobile number</label>
+              <div className="cz-phone">
+                <span className="cz-prefix">🇮🇳 +91</span>
+                <input
+                  id="cz-phone" className="cz-input" type="tel" inputMode="numeric" placeholder="9876543210"
+                  value={phone} maxLength={10} autoFocus
+                  onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); clearError(); }}
+                  onKeyDown={e => e.key === 'Enter' && sendOTP()}
+                />
+              </div>
+              <button type="button" className="cz-submit" onClick={sendOTP} disabled={loading}>
+                {loading ? 'Sending OTP…' : 'Send OTP →'}
+              </button>
+              <div className="cz-row"><button type="button" className="cz-link" onClick={() => goView('login')}>← Back to sign in</button></div>
+            </>
+          )}
 
-          <div className="cz-dev-access">
-            <div className="cz-dev-access-title">⚡ Fast access (dev mode)</div>
-            <div className="cz-dev-grid">
-              {fastRoles.map(r => (
-                <button key={r.role} type="button" disabled={loading} onClick={() => handleFastLogin(r.role)}>
-                  <span>{r.icon}</span> {r.label}
+          {view === 'reset' && step === 'otp' && (
+            <>
+              {OtpBlock}
+              <label className="cz-label" htmlFor="cz-newpw" style={{ marginTop: 14 }}>New password</label>
+              <input
+                id="cz-newpw" className="cz-input" type={showPw ? 'text' : 'password'} autoComplete="new-password"
+                placeholder="At least 8 characters, letters + numbers" value={newPw} style={{ marginBottom: 12 }}
+                onChange={e => { setNewPw(e.target.value); clearError(); }}
+              />
+              <label className="cz-label" htmlFor="cz-confirmpw">Confirm new password</label>
+              <div className="cz-pw">
+                <input
+                  id="cz-confirmpw" className="cz-input" type={showPw ? 'text' : 'password'} autoComplete="new-password"
+                  placeholder="Re-enter password" value={confirmPw}
+                  onChange={e => { setConfirmPw(e.target.value); clearError(); }}
+                  onKeyDown={e => e.key === 'Enter' && submitReset()}
+                />
+                <button type="button" className="cz-eye" onClick={() => setShowPw(!showPw)} aria-label={showPw ? 'Hide password' : 'Show password'}>
+                  {showPw ? '🙈' : '👁️'}
                 </button>
-              ))}
-            </div>
-          </div>
+              </div>
+              <button type="button" className="cz-submit" onClick={submitReset} disabled={loading}>
+                {loading ? 'Saving…' : 'Save password & sign in →'}
+              </button>
+              <div className="cz-row">
+                <button type="button" className="cz-link" onClick={() => { setStep('phone'); setOtp(''); clearError(); setDevOtp(''); }}>← Change number</button>
+                {resendTimer > 0
+                  ? <span className="cz-muted">Resend in {resendTimer}s</span>
+                  : <button type="button" className="cz-link" onClick={sendOTP}>Resend OTP</button>}
+              </div>
+            </>
+          )}
+
+          {IS_DEV && (
+            <>
+              <div className="cz-mode">
+                <div>
+                  <div className="cz-mode-title">OTP service: {otpMode === 'twilio' ? 'Live SMS (Twilio)' : 'Local dev'}</div>
+                  <div className="cz-muted">{otpMode === 'twilio' ? 'Real SMS delivery is active' : 'A virtual OTP is shown for testing'}</div>
+                </div>
+                <button type="button" className={`cz-switch ${otpMode === 'twilio' ? 'on' : ''}`} onClick={toggleOtpMode}
+                  aria-label="Toggle OTP service mode"><span /></button>
+              </div>
+
+              <div className="cz-dev-access">
+                <div className="cz-dev-access-title">⚡ Fast access (dev mode)</div>
+                <div className="cz-dev-grid">
+                  {fastRoles.map(r => (
+                    <button key={r.role} type="button" disabled={loading} onClick={() => handleFastLogin(r.role)}>
+                      <span>{r.icon}</span> {r.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
 
           <button type="button" className="cz-officer" onClick={switchToAdmin}>
             Government officer? Open the CM Dashboard →

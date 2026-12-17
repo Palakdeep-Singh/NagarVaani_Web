@@ -199,6 +199,8 @@ export const decryptUserFields = (row) => {
   for (const field of INDEXED_FIELDS) {
     delete out[`${field}_index`];
   }
+  // Never send the password hash to a client
+  delete out.password_hash;
 
   return out;
 };

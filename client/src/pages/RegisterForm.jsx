@@ -25,7 +25,7 @@ const OCCUPATIONS = [
 
 const STEP_LABELS = ["Personal", "Address", "Socioeconomic", "Identity"];
 
-export default function RegisterForm({ phone, onSuccess }) {
+export default function RegisterForm({ phone, registerToken, onSuccess }) {
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
@@ -42,6 +42,8 @@ export default function RegisterForm({ phone, onSuccess }) {
     land_acres: "", bpl_card: "no",
     // Identity
     aadhaar_number: "", voter_id: "",
+    // Account
+    password: "", confirm_password: "",
   });
 
   const set = (f) => (e) => {
@@ -73,6 +75,12 @@ export default function RegisterForm({ phone, onSuccess }) {
       } else if (!/^\d{12}$/.test(form.aadhaar_number)) {
         e.aadhaar_number = "Must be 12 digits";
       }
+      if (!form.password || form.password.length < 8) {
+        e.password = "At least 8 characters";
+      } else if (!/[A-Za-z]/.test(form.password) || !/\d/.test(form.password)) {
+        e.password = "Use letters and numbers";
+      }
+      if (form.confirm_password !== form.password) e.confirm_password = "Passwords do not match";
     }
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -85,7 +93,8 @@ export default function RegisterForm({ phone, onSuccess }) {
     if (!validate(3)) return;
     setLoading(true);
     try {
-      const res = await API.post("/api/auth/register", { phone, ...form });
+      const { confirm_password, ...payload } = form;
+      const res = await API.post("/api/auth/register", { phone, registerToken, ...payload });
       onSuccess(res.data);
     } catch (e) {
       alert(e.response?.data?.error || "Registration failed");
@@ -309,6 +318,24 @@ export default function RegisterForm({ phone, onSuccess }) {
         {/* ── STEP 3: Identity ── */}
         {step === 3 && (
           <>
+            <div style={sectionStyle}>🔐 Create Your Password</div>
+            <div style={gridTwo}>
+              <div className="form-group">
+                <label className="form-label">Password *</label>
+                <input className="form-input" type="password" autoComplete="new-password" placeholder="Min 8 chars, letters + numbers"
+                  value={form.password} onChange={set("password")} style={inputStyle("password")} />
+                <Err f="password" />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Confirm Password *</label>
+                <input className="form-input" type="password" autoComplete="new-password" placeholder="Re-enter password"
+                  value={form.confirm_password} onChange={set("confirm_password")} style={inputStyle("confirm_password")} />
+                <Err f="confirm_password" />
+              </div>
+            </div>
+            <div style={{ fontSize: 10.5, color: "var(--t3)", margin: "-4px 0 12px" }}>
+              You will sign in with your mobile number (+91 {phone}) and this password.
+            </div>
             <div style={sectionStyle}>🪪 Identity Documents</div>
             <div style={{
               background: "var(--am-l)", border: ".5px solid var(--am)",

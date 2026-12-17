@@ -24,8 +24,45 @@ import { sendSMS } from './twilio.service.js';
 
 const signJWT = (payload) => jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES });
 
+const fail = (message, status = 400, code) => Object.assign(new Error(message), { status, code });
+
+// ── Passwords ────────────────────────────────────────────────────────────────
+export const passwordProblem = (pw) => {
+  if (typeof pw !== 'string' || pw.length < 8) return 'Password must be at least 8 characters.';
+  if (pw.length > 72) return 'Password must be 72 characters or fewer.';
+  if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return 'Password must contain at least one letter and one number.';
+  return null;
+};
+const hashPassword = (pw) => bcrypt.hash(pw, 10);
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10); // equalises timing for unknown numbers
+
+// Basic brute-force protection: 5 wrong passwords per mobile number → 15 minute lock
+const attempts = new Map(); // phone -> { count, until }
+const MAX_ATTEMPTS = 5;
+const LOCK_MS = 15 * 60 * 1000;
+const checkLock = (phone) => {
+  const a = attempts.get(phone);
+  if (a?.until && a.until > Date.now()) {
+    const mins = Math.ceil((a.until - Date.now()) / 60000);
+    throw fail(`Too many failed attempts. Try again in ${mins} minute${mins === 1 ? '' : 's'}, or reset your password with an OTP.`, 429, 'locked');
+  }
+};
+const recordFailure = (phone) => {
+  const a = attempts.get(phone) || { count: 0 };
+  a.count += 1;
+  if (a.count >= MAX_ATTEMPTS) { a.until = Date.now() + LOCK_MS; a.count = 0; }
+  attempts.set(phone, a);
+};
+
+const validPhone = (phone) => /^[6-9]\d{9}$/.test(String(phone || ''));
+
 // ── OTP Send ──────────────────────────────────────────────────────────────────
 export const sendOTPService = async (phone) => {
+  // The dev OTP is returned in the response, which would let anyone verify any number.
+  // Never allow that in production unless explicitly overridden.
+  if (otpServiceMode === 'dev' && process.env.NODE_ENV === 'production' && process.env.ALLOW_DEV_OTP_IN_PRODUCTION !== 'true') {
+    throw fail('SMS verification is not configured on this server (set OTP_SERVICE_MODE=twilio).', 503, 'otp_unavailable');
+  }
   const otp = Math.floor(100000 + Math.random() * 900000).toString();
   const expires = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
@@ -55,51 +92,99 @@ export const sendOTPService = async (phone) => {
   return otpServiceMode === 'dev' ? otp : null;
 };
 
-// ── OTP Verify ────────────────────────────────────────────────────────────────
-export const verifyOTPService = async (phone, otp) => {
-  // 1. Validate OTP
+// ── OTP check (one-time use) ──────────────────────────────────────────────────
+const consumeOTP = async (phone, otp) => {
   const { data: session, error } = await supabase
     .from('otp_sessions').select('*').eq('mobile', phone).single();
 
-  if (error || !session) throw new Error('OTP not found. Please request again.');
-  if (session.verified) throw new Error('OTP already used. Request a new one.');
-  if (new Date(session.expires_at) < new Date()) throw new Error('OTP expired. Request a new one.');
-  if (session.otp_code !== otp.toString().trim()) throw new Error('Invalid OTP.');
+  if (error || !session) throw fail('OTP not found. Please request again.');
+  if (session.verified) throw fail('OTP already used. Request a new one.');
+  if (new Date(session.expires_at) < new Date()) throw fail('OTP expired. Request a new one.');
+  if (session.otp_code !== String(otp ?? '').trim()) throw fail('Invalid OTP.');
 
-  // 2. Mark OTP as used immediately (one-time-use)
   await supabase.from('otp_sessions').update({ verified: true }).eq('mobile', phone);
+};
 
-  // 3. FIX: Check if this phone belongs to an admin account
-  //    Admins must use email+password login — not OTP
-  const { data: admin } = await supabase
-    .from('admins')
-    .select('id, role, name, is_active')
-    .eq('phone', phone)
-    .single();
-
+const assertNotAdminPhone = async (phone) => {
+  const { data: admin } = await supabase.from('admins').select('id, is_active').eq('phone', phone).single();
   if (admin) {
-    if (!admin.is_active) {
-      throw new Error('This account has been deactivated. Contact Central Admin.');
-    }
-    throw new Error(
-      'This phone number is registered as a Government Official account. ' +
-      'Please use Admin Login with your official email and password.'
+    throw fail(
+      admin.is_active
+        ? 'This phone number is registered as a Government Official account. Please use Admin Login with your official email and password.'
+        : 'This account has been deactivated. Contact Central Admin.'
     );
   }
+};
 
-  // 4. Check if citizen exists
-  const { data: user } = await supabase
-    .from('users').select('*').eq('phone', phone).single();
+/**
+ * OTP verify is now ONLY used when registering a new citizen. It no longer signs anyone in:
+ * existing citizens log in with their mobile number + password.
+ */
+export const verifyOTPService = async (phone, otp) => {
+  await consumeOTP(phone, otp);
+  await assertNotAdminPhone(phone);
 
-  if (!user) {
-    // Phone verified but no citizen account → send to registration
-    return { success: true, phoneVerified: true, phone, needsRegister: true };
+  const { data: user } = await supabase.from('users').select('id').eq('phone', phone).single();
+  if (user) {
+    throw fail('This mobile number is already registered. Sign in with your password, or use "Forgot password" to reset it.', 409, 'already_registered');
   }
 
-  // 5. Return citizen session
-  const decUser = decryptUserFields(user);
+  // Phone verified, no account yet → proof the registration form must present
+  const registerToken = jwt.sign({ phone, purpose: 'register' }, JWT_SECRET, { expiresIn: '20m' });
+  return { success: true, phoneVerified: true, phone, needsRegister: true, registerToken };
+};
+
+// ── Citizen login: mobile number + password ───────────────────────────────────
+export const loginCitizenService = async (phone, password) => {
+  if (!validPhone(phone) || typeof password !== 'string' || !password) {
+    throw fail('Enter your 10-digit mobile number and password.', 400);
+  }
+  checkLock(phone);
+
+  const { data: user } = await supabase.from('users').select('*').eq('phone', phone).single();
+
+  if (!user) {
+    await bcrypt.compare(password, DUMMY_HASH);
+    recordFailure(phone);
+    throw fail('Invalid mobile number or password.', 401, 'invalid');
+  }
+  if (!user.password_hash) {
+    throw fail('This account does not have a password yet. Verify your number with an OTP to set one.', 403, 'no_password');
+  }
+  const ok = await bcrypt.compare(password, user.password_hash);
+  if (!ok) {
+    recordFailure(phone);
+    throw fail('Invalid mobile number or password.', 401, 'invalid');
+  }
+
+  attempts.delete(phone);
   const token = signJWT({ userId: user.id, role: 'citizen' });
-  return { success: true, token, user: decUser, role: 'citizen' };
+  return { success: true, token, user: decryptUserFields(user), role: 'citizen' };
+};
+
+// ── Set / reset password (proved with an OTP) ─────────────────────────────────
+export const resetPasswordService = async (phone, otp, newPassword) => {
+  if (!validPhone(phone)) throw fail('Enter a valid 10-digit mobile number.');
+  const problem = passwordProblem(newPassword);
+  if (problem) throw fail(problem);
+
+  await consumeOTP(phone, otp);
+  await assertNotAdminPhone(phone);
+
+  const { data: user } = await supabase.from('users').select('*').eq('phone', phone).single();
+  if (!user) throw fail('No account found for this mobile number. Please register first.', 404, 'not_registered');
+
+  const { error } = await supabase.from('users').update({ password_hash: await hashPassword(newPassword) }).eq('id', user.id);
+  if (error) {
+    if (error.code === '42703' || /password_hash/.test(error.message)) {
+      throw fail('Password login is not set up on the database yet (run server/sql/users_password.sql).', 503, 'db_not_ready');
+    }
+    throw fail(error.message, 500);
+  }
+
+  attempts.delete(phone);
+  const token = signJWT({ userId: user.id, role: 'citizen' });
+  return { success: true, token, user: decryptUserFields(user), role: 'citizen' };
 };
 
 // ── Admin Login ───────────────────────────────────────────────────────────────
@@ -140,7 +225,16 @@ export const adminLoginService = async (email, password) => {
 };
 
 // ── User Registration ─────────────────────────────────────────────────────────
-export const registerUserService = async (phone, data) => {
+export const registerUserService = async (phone, data, registerToken) => {
+  try {
+    const proof = jwt.verify(String(registerToken || ''), JWT_SECRET);
+    if (proof.purpose !== 'register' || proof.phone !== phone) throw new Error('mismatch');
+  } catch {
+    throw fail('Please verify your mobile number with an OTP before registering.', 403, 'not_verified');
+  }
+  const pwProblem = passwordProblem(data.password);
+  if (pwProblem) throw fail(pwProblem);
+
   const {
     full_name, gender, date_of_birth, state, district, ward, village, pincode,
     category, occupation, annual_income, land_acres, voter_id, aadhaar_number,
@@ -152,7 +246,7 @@ export const registerUserService = async (phone, data) => {
   // Check phone not already registered as citizen
   const { data: existing } = await supabase
     .from('users').select('id').eq('phone', phone).single();
-  if (existing) throw new Error('Phone number already registered. Please login with OTP.');
+  if (existing) throw new Error('Phone number already registered. Please sign in with your password.');
 
   // Aadhaar uniqueness check
   if (!aadhaar_number?.trim()) throw new Error('Aadhaar number is mandatory for identity verification.');
@@ -204,6 +298,7 @@ export const registerUserService = async (phone, data) => {
     .insert({
       phone,
       ...encrypted,
+      password_hash: await hashPassword(data.password),
       profile_complete: true,
       active_schemes: 0,
       total_benefits: 0,
@@ -214,6 +309,9 @@ export const registerUserService = async (phone, data) => {
 
   if (error) {
     if (error.code === '23505') throw new Error('Phone already registered.');
+    if (error.code === '42703' || /password_hash/.test(error.message)) {
+      throw fail('Password login is not set up on the database yet (run server/sql/users_password.sql).', 503, 'db_not_ready');
+    }
     throw new Error(error.message);
   }
 

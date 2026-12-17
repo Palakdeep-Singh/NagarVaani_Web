@@ -78,3 +78,9 @@
   .cz-points, .cz-brand-foot { display: none; }
   .cz-panel { padding: 56px 20px 32px; }
 }
+
+/* password field with show/hide toggle */
+.cz-pw { position: relative; }
+.cz-pw .cz-input { padding-right: 44px; }
+.cz-pw .cz-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: transparent; border: 0; padding: 6px 8px; font-size: 1rem; line-height: 1; cursor: pointer; }
+.cz-pw { margin-bottom: 16px; }
