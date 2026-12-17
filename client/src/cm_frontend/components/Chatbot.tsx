@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useStore } from '../context/Store';
 import { Bot, X, Send } from 'lucide-react';
+import { aiChat } from '../services/liveApi';
 
 interface ChatMessage {
   sender: 'user' | 'ai';
@@ -133,25 +134,12 @@ Rules Guidelines:
 - Cite Sevottam / DARPG / DOPT guidelines where relevant.
 - Format responses cleanly using standard Markdown formatting (bold, bullet points).`;
 
-      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${import.meta.env.VITE_GROQ_API_KEY || ''}`
-        },
-        body: JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            ...messages.map(m => ({ role: m.sender === 'user' ? 'user' : 'assistant', content: m.text })),
-            { role: 'user', content: query }
-          ],
-          temperature: 0.2
-        })
-      });
-
-      const data = await response.json();
-      const aiText = data.choices?.[0]?.message?.content || 'Excuse me, I encountered an issue retrieving that from the server. Please try again.';
+      const data = await aiChat([
+        { role: 'system', content: systemPrompt },
+        ...messages.map(m => ({ role: m.sender === 'user' ? 'user' : 'assistant', content: m.text })),
+        { role: 'user', content: query }
+      ]);
+      const aiText = data.content || 'Excuse me, I encountered an issue retrieving that from the server. Please try again.';
 
       setMessages((prev) => [
         ...prev,

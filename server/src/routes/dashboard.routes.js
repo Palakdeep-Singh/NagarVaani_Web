@@ -259,6 +259,44 @@ router.post('/messages', protect, dashOnly, async (req, res) => {
   res.json({ message: msg });
 });
 
+// ── AI assistant proxy: the Groq key stays on the server (GROQ_API_KEY) ──────
+const aiHits = new Map(); // user -> [timestamps]
+router.post('/ai/chat', protect, dashOnly, async (req, res) => {
+  const key = process.env.GROQ_API_KEY;
+  if (!key) return res.status(503).json({ error: 'AI assistant is not configured on the server (set GROQ_API_KEY).' });
+
+  const who = String(req.user.adminId || req.user.name || 'anon');
+  const now = Date.now();
+  const recent = (aiHits.get(who) || []).filter((t) => now - t < 60_000);
+  if (recent.length >= 20) return res.status(429).json({ error: 'Too many AI requests. Wait a minute and try again.' });
+  aiHits.set(who, [...recent, now]);
+
+  const { messages, json } = req.body;
+  if (!Array.isArray(messages) || messages.length === 0 || messages.length > 40) return res.status(400).json({ error: 'messages required' });
+  const clean = messages.map((m) => ({
+    role: ['system', 'user', 'assistant'].includes(m?.role) ? m.role : 'user',
+    content: String(m?.content ?? '').slice(0, 24000),
+  }));
+
+  try {
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+        messages: clean,
+        temperature: 0.2,
+        ...(json ? { response_format: { type: 'json_object' } } : {}),
+      }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) return res.status(502).json({ error: data?.error?.message || `AI provider error (${r.status})` });
+    res.json({ content: data.choices?.[0]?.message?.content || '' });
+  } catch (e) {
+    res.status(502).json({ error: 'AI provider unreachable' });
+  }
+});
+
 // ── Shared dashboard state (projects, e-files): live between all dashboards ──
 // Persisted in public.dashboard_state when it exists, otherwise kept in memory.
 const STATE_KEYS = new Set(['projects', 'files']);

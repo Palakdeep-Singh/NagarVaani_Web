@@ -68,5 +68,8 @@ export const fetchState = () =>
 export const putState = (key: 'projects' | 'files', value: unknown[]) =>
   request<{ success: boolean }>(`/api/dashboard/state/${key}`, { method: 'PUT', body: JSON.stringify({ value }) });
 
+export const aiChat = (messages: { role: string; content: string }[], json = false) =>
+  request<{ content: string }>('/api/dashboard/ai/chat', { method: 'POST', body: JSON.stringify({ messages, json }) }, 60000);
+
 export const connectSocket = (token: string): Socket =>
   io(API_BASE, { auth: { token }, transports: ['websocket', 'polling'], reconnection: true, reconnectionDelay: 1500, timeout: 8000 });

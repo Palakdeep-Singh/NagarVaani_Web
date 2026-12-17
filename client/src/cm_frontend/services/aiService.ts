@@ -5,6 +5,7 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import type { Booth, Complaint } from '../types';
+import { aiChat } from './liveApi';
 
 const USE_LIVE_AI = true;
 
@@ -17,40 +18,12 @@ export interface AIInsight {
 
 // ─── Helper: General Groq Chat Completion Call ─────────────────────────────
 async function callGroqAPI(systemPrompt: string, userPrompt: string, responseFormatJson: boolean = false): Promise<string> {
-  const apiKey = import.meta.env.VITE_GROQ_API_KEY || import.meta.env.VITE_AI_API_KEY;
-  if (!apiKey) {
-    throw new Error('Groq API Key not configured');
-  }
-
-  const payload: any = {
-    model: 'llama-3.3-70b-versatile',
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt }
-    ],
-    temperature: 0.2
-  };
-
-  if (responseFormatJson) {
-    payload.response_format = { type: 'json_object' };
-  }
-
-  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`
-    },
-    body: JSON.stringify(payload)
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Groq API error: ${response.status} - ${errorText}`);
-  }
-
-  const data = await response.json();
-  return data.choices?.[0]?.message?.content || '';
+  // Goes through the server, which holds the key (GROQ_API_KEY)
+  const data = await aiChat([
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: userPrompt }
+  ], responseFormatJson);
+  return data.content || '';
 }
 
 // ─── Public API used by the UI ─────────────────────────────────────────────
