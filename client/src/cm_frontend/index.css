@@ -1027,9 +1027,47 @@
 }
 @media (max-width: 768px) {
   html { font-size: 15px; }
-  .sidebar { display: none; }
   .grid-2, .grid-3, .grid-4, .grid-6 { grid-template-columns: 1fr; }
   .page-shell { padding: 14px; }
+}
+
+/* ── Mobile / tablet shell: off-canvas navigation, compact header, no sideways overflow ── */
+.main-scroll { padding: 24px 32px 32px; }
+.nav-toggle { display: none; }
+.sidebar-backdrop { display: none; }
+
+@media (max-width: 900px) {
+  .nav-toggle { display: inline-flex; margin-right: 8px; flex-shrink: 0; }
+  .sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 200;
+    width: min(300px, 86vw); min-width: 0;
+    transform: translateX(-102%); transition: transform .22s ease;
+    box-shadow: none;
+  }
+  .sidebar.open { transform: translateX(0); box-shadow: 8px 0 32px rgba(2,6,23,.45); }
+  .sidebar-backdrop { display: block; position: fixed; inset: 0; z-index: 190; background: rgba(2,6,23,.55); }
+  .main-scroll { padding: 14px 12px 24px; }
+  .main-header { padding: 0 10px; height: 58px; }
+  .main-header-right { gap: 6px; }
+  .hide-sm { display: none !important; }
+  .main-header-right > div { white-space: nowrap; }
+  .main-scroll .gov-btn { max-width: 100%; white-space: normal; text-align: left; }
+  .main-scroll div:has(> .gov-tab) { overflow-x: auto; flex-wrap: nowrap; max-width: 100%; }
+  .main-scroll .gov-tab { white-space: nowrap; flex-shrink: 0; }
+  .main-scroll select, .main-scroll input[type="text"], .main-scroll input[type="search"] { max-width: 100%; }
+  .notif-panel { position: fixed; left: 8px; right: 8px; top: 62px; width: auto; max-width: none; }
+}
+
+@media (max-width: 900px) {
+  /* wide tables scroll inside the page instead of pushing it sideways */
+  .main-scroll table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .main-scroll img, .main-scroll canvas, .main-scroll svg { max-width: 100%; }
+  .main-scroll pre { overflow-x: auto; }
+}
+@media (max-width: 640px) {
+  /* fixed multi-column inline grids collapse to one column */
+  .main-scroll [style*="grid-template-columns"]:not([style*="auto-fit"]):not([style*="auto-fill"]) { grid-template-columns: 1fr !important; }
+  .main-scroll [style*="min-width"] { min-width: 0 !important; }
 }
 
 /* ═══════════════════════════════════════════════════════════════

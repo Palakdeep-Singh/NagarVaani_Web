@@ -64,7 +64,8 @@ const StatCard: React.FC<StatCardProps> = ({ label, value, sub, accent, icon, tr
 );
 
 export const Overview: React.FC = () => {
-  const { complaints, activeRole, activeDistrict, activeDepartment, updateComplaintStatus, districtList } = useStore();
+  const { complaints, activeRole, activeDistrict, activeDepartment, updateComplaintStatus, districtList, refreshLive, connection, showToast } = useStore();
+  const [syncing, setSyncing] = useState(false);
   const DISTRICTS: DistrictName[] = districtList.slice(0, 80); // real districts in the current data set
   const [filterDistrict, setFilterDistrict] = useState('All');
   const [filterStatus, setFilterStatus] = useState('All');
@@ -134,8 +135,8 @@ export const Overview: React.FC = () => {
   };
 
   const filteredComplaints = complaints.filter(c => {
-    if (isDM) return c.district === activeDistrict;
-    if (isDept) return c.department === activeDepartment;
+    if (isDM) return c.district === activeDistrict && (filterPriority === 'All' || c.priority === filterPriority);
+    if (isDept) return c.department === activeDepartment && (filterPriority === 'All' || c.priority === filterPriority);
     
     // Apply NL filter first if present
     if (nlQuery.trim()) {
@@ -174,7 +175,50 @@ export const Overview: React.FC = () => {
       '🚨 Chief Minister Direct Directive: Transmitted directly to Chief Secretary for instant departmental accountability.',
       'Chief Minister Office'
     );
-    alert(`Case ${complaintId} escalated directly to the Chief Secretary (CS) for immediate action.`);
+  };
+
+  const handleExport = () => {
+    const rows = filteredComplaints;
+    if (rows.length === 0) { showToast('Nothing to export for the current filters.', 'info'); return; }
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`;
+    const head = ['Ticket', 'Title', 'Category', 'Department', 'District', 'Priority', 'Status', 'Date Filed', 'Citizen'];
+    const body = rows.map(c => [c.id, c.title, c.category, c.department, c.district, c.priority, c.status, c.dateFiled, (c as any).citizenName || ''].map(esc).join(','));
+    const blob = new Blob(['\ufeff' + [head.join(','), ...body].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nagarvaani-grievances-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Exported ${rows.length.toLocaleString('en-IN')} grievances to CSV.`, 'success');
+  };
+
+  const handleForceSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const ok = await refreshLive();
+      showToast(ok ? 'Synced with the live grievance database.' : 'Could not reach the live database — sign in with a government account, or retry in a moment.', ok ? 'success' : 'error');
+    } finally { setSyncing(false); }
+  };
+
+  const handleViewEmergency = () => {
+    setNlQuery('');
+    setFilterStatus('All');
+    setFilterDistrict('All');
+    setFilterPriority('Emergency');
+    setActiveSection('complaints');
+    showToast(`Showing ${emergency.toLocaleString('en-IN')} unresolved emergency cases.`, 'info');
+    setTimeout(() => document.getElementById('complaint-list-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+  };
+
+  // Escalate a district's unresolved High/Emergency grievances to the Chief Secretary
+  const handleEscalateDistrict = (name: string) => {
+    const targets = complaints.filter(c => c.district === name && c.status !== 'Resolved' && c.status !== 'Escalated' && (c.priority === 'Emergency' || c.priority === 'High')).slice(0, 25);
+    if (targets.length === 0) { showToast(`No open High/Emergency grievances left to escalate in ${name}.`, 'info'); return; }
+    if (!window.confirm(`Escalate ${targets.length} High/Emergency grievance(s) in ${name} to the Chief Secretary?`)) return;
+    targets.forEach(c => updateComplaintStatus(c.id, 'Escalated', 'Chief Minister Office: escalated to Chief Secretary from the district risk list.', 'Chief Minister Office', { silent: true }));
+    showToast(`${targets.length} grievance(s) in ${name} escalated to the Chief Secretary.`, 'success');
   };
 
   const handleCitizenLookup = (e: React.FormEvent) => {
@@ -246,11 +290,11 @@ export const Overview: React.FC = () => {
             </p>
           </div>
           <div className="flex gap-2">
-            <button className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E5E7EB] text-[#2563EB] rounded-xl text-xs font-bold hover:bg-[#F8FAFC] transition-colors shadow-sm">
+            <button type="button" onClick={handleExport} className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E5E7EB] text-[#2563EB] rounded-xl text-xs font-bold hover:bg-[#F8FAFC] transition-colors shadow-sm">
               <Download size={14} /> Export Report
             </button>
-            <button className="flex items-center gap-2 px-4 py-2 bg-[#2563EB] text-white rounded-xl text-xs font-bold hover:bg-[#1D4ED8] transition-colors shadow-sm">
-              <RefreshCw size={14} /> Force Sync
+            <button type="button" onClick={handleForceSync} disabled={syncing} className="flex items-center gap-2 px-4 py-2 bg-[#2563EB] text-white rounded-xl text-xs font-bold hover:bg-[#1D4ED8] transition-colors shadow-sm disabled:opacity-60">
+              <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} /> {syncing ? 'Syncing…' : 'Force Sync'}
             </button>
           </div>
         </div>
@@ -258,7 +302,7 @@ export const Overview: React.FC = () => {
 
       {/* Emergency Alert Banner */}
       {emergency > 0 && (
-        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-6 mb-6 flex items-start gap-6 shadow-sm relative overflow-hidden">
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 sm:p-6 mb-6 flex flex-col sm:flex-row items-start gap-4 sm:gap-6 shadow-sm relative overflow-hidden">
           <div className="absolute top-0 left-0 w-1 h-full bg-rose-500"></div>
           <div className="p-2 bg-white rounded-xl shadow-sm border border-rose-100 text-rose-600 shrink-0">
             <AlertTriangle size={20} className="animate-pulse" />
@@ -273,7 +317,7 @@ export const Overview: React.FC = () => {
               Failure to act will trigger auto-escalation to Chief Secretary per Citizen Charter norms.
             </p>
           </div>
-          <button className="px-4 py-2 bg-rose-600 text-white text-xs font-bold rounded-xl shadow-sm hover:bg-rose-700 transition-colors whitespace-nowrap shrink-0">
+          <button type="button" onClick={handleViewEmergency} className="px-4 py-2 bg-rose-600 text-white text-xs font-bold rounded-xl shadow-sm hover:bg-rose-700 transition-colors whitespace-nowrap shrink-0">
             View Emergency Cases
           </button>
         </div>
@@ -359,7 +403,7 @@ export const Overview: React.FC = () => {
                 <div className="flex items-center gap-3">
                   <span className="font-extrabold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-md text-[11px] border border-amber-200 shadow-sm">Score: {dist.score}</span>
                   <button
-                    onClick={() => alert(`Escalation order submitted to Chief Secretary for ${dist.name}`)}
+                    onClick={() => handleEscalateDistrict(dist.name)}
                     className="p-1.5 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-rose-600 rounded-lg transition-colors shadow-sm"
                     title="Escalate to CS"
                   >
@@ -438,6 +482,7 @@ export const Overview: React.FC = () => {
       </div>
 
       {/* COMPLAINTS TABLE */}
+      <div id="complaint-list-anchor" />
       {activeSection === 'complaints' && (
         <>
           {/* Filters — only CM gets district filter */}

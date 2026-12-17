@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../context/Store';
+import { useCall } from '../context/CallContext';
 import { getStatusBadgeStyle, getPriorityBadgeStyle } from '../utils/helper';
 import { MapPin, User, PlusCircle, FileSpreadsheet, PhoneCall, Video, Award, Calendar, Check, X } from 'lucide-react';
 import type { ComplaintCategory, ComplaintPriority, ComplaintStatus } from '../types';
@@ -26,8 +27,11 @@ export const DistrictMinistryDashboard: React.FC = () => {
     complaints,
     officers,
     updateComplaintStatus,
-    addComplaint
+    addComplaint,
+    setActiveTab,
+    showToast
   } = useStore();
+  const { startCall } = useCall();
 
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [remarkText, setRemarkText] = useState<Record<string, string>>({});
@@ -225,11 +229,11 @@ export const DistrictMinistryDashboard: React.FC = () => {
 
         {/* Hotlines */}
         <div className="flex gap-2">
-          <button className="gov-btn gov-btn-outline gov-btn-sm flex items-center gap-1.5 text-xs">
+          <button type="button" onClick={() => startCall({ id: 'Chief Minister', name: 'Chief Minister' }, 'audio')} className="gov-btn gov-btn-outline gov-btn-sm flex items-center gap-1.5 text-xs">
             <PhoneCall size={14} className="text-emerald-600 animate-pulse" />
             CM Hotline
           </button>
-          <button className="gov-btn gov-btn-primary gov-btn-sm flex items-center gap-1.5 text-xs">
+          <button type="button" onClick={() => { setActiveTab('VideoCall'); showToast('Opening Video Conference…', 'info'); }} className="gov-btn gov-btn-primary gov-btn-sm flex items-center gap-1.5 text-xs">
             <Video size={14} />
             Joint Video Conference
           </button>

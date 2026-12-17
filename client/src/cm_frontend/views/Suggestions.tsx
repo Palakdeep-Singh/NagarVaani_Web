@@ -22,7 +22,17 @@ const TYPE_META = {
 };
 
 export const Suggestions: React.FC = () => {
-  const { complaints, projects, officers } = useStore();
+  const { complaints, projects, officers, setActiveTab, showToast } = useStore();
+  const [done, setDone] = useState<Record<number, boolean>>({});
+
+  // Each recommendation opens the screen where it can be acted on, and records that it was actioned
+  const ACTION_TARGET: Record<number, string> = { 1: 'Overview', 2: 'Analytics', 3: 'Communications', 4: 'Officers', 5: 'Projects', 6: 'Analytics', 7: 'Officers', 8: 'Analytics' };
+  const runAction = (ins: { id: number; action: string }) => {
+    setDone(d => ({ ...d, [ins.id]: true }));
+    showToast(`Actioned: ${ins.action}`, 'success');
+    const target = ACTION_TARGET[ins.id];
+    if (target) setActiveTab(target);
+  };
   const [loading, setLoading] = useState(false);
   const [refreshCount, setRefreshCount] = useState(0);
 
@@ -178,8 +188,8 @@ export const Suggestions: React.FC = () => {
                     {ins.detail}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    <button className="gov-btn gov-btn-primary gov-btn-sm">
-                      <ChevronRight size={14} /> {ins.action}
+                    <button type="button" className="gov-btn gov-btn-primary gov-btn-sm" onClick={() => runAction(ins)} disabled={!!done[ins.id]}>
+                      <ChevronRight size={14} /> {done[ins.id] ? 'Actioned ✓' : ins.action}
                     </button>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                       <ShieldCheck size={14} color="var(--text-muted)" />

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useStore } from '../context/Store';
 import { Chatbot } from '../components/Chatbot';
 import {
+  Menu,
   LayoutDashboard, BarChart2, Award, BrainCircuit, Stethoscope,
   BookOpen, MapPin, Users2, CalendarCheck, DollarSign, FolderLock,
   MessageSquare, Video, Bell, UserCheck, Network,
@@ -78,9 +79,10 @@ const ROLE_LABELS: Record<string, string> = {
 interface Props { children: React.ReactNode; }
 
 export const MainLayout: React.FC<Props> = ({ children }) => {
-  const { activeTab, setActiveTab, activeRole, activeDistrict, currentUser, logoutUser, connection, notifications, refreshLive } = useStore();
+  const { activeTab, setActiveTab, activeRole, activeDistrict, currentUser, logoutUser, connection, notifications, refreshLive, toasts, dismissToast } = useStore();
   const [showNotif, setShowNotif]   = useState(false);
   const [showAI, setShowAI]         = useState(false);
+  const [navOpen, setNavOpen]       = useState(false); // mobile drawer
   const shownNotifications = connection === 'live' ? notifications : NOTIFICATIONS;
   const unreadCount = shownNotifications.filter(n => n.unread).length;
 
@@ -99,7 +101,8 @@ export const MainLayout: React.FC<Props> = ({ children }) => {
   return (
     <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: 'var(--surface-page)' }}>
       {/* ── SIDEBAR ────────────────────────────────────────── */}
-      <aside className="sidebar">
+      {navOpen && <div className="sidebar-backdrop" onClick={() => setNavOpen(false)} />}
+      <aside className={`sidebar ${navOpen ? 'open' : ''}`}>
         {/* Tricolor top stripe */}
         <div className="tricolor-stripe" />
 
@@ -148,7 +151,7 @@ export const MainLayout: React.FC<Props> = ({ children }) => {
                       <div
                         key={item.id}
                         className={`sidebar-item ${activeTab === item.id ? 'active' : ''}`}
-                        onClick={() => setActiveTab(item.id)}
+                        onClick={() => { setActiveTab(item.id); setNavOpen(false); }}
                       >
                         <item.icon size={17} />
                         <span style={{ flex: 1 }}>{item.label}</span>
@@ -174,13 +177,14 @@ export const MainLayout: React.FC<Props> = ({ children }) => {
 
         {/* Main header */}
         <header className="main-header border-b border-slate-200 bg-white" style={{ position: 'relative', marginLeft: 0 }}>
+          <button type="button" className="header-notif-btn nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open menu"><Menu size={19} /></button>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div
               className="main-header-breadcrumb text-slate-500"
               style={{ display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
             >
-              <span className="font-semibold text-xs tracking-wider uppercase">Govt. of NCT of Delhi</span>
-              <ChevronRight size={12} style={{ flexShrink: 0, opacity: 0.45 }} />
+              <span className="font-semibold text-xs tracking-wider uppercase hide-sm">Govt. of NCT of Delhi</span>
+              <ChevronRight size={12} className="hide-sm" style={{ flexShrink: 0, opacity: 0.45 }} />
               <strong className="text-slate-900 text-sm">
                 {activeTab && activeTab !== 'Overview' ? (activeTab === 'KnowledgeGraph' ? 'Knowledge Graph' : activeTab.replace(/([A-Z])/g, ' $1').trim()) : 'Executive Command Center'}
               </strong>
@@ -211,7 +215,7 @@ export const MainLayout: React.FC<Props> = ({ children }) => {
               className="gov-btn gov-btn-outline gov-btn-sm"
               onClick={() => setShowAI(!showAI)}
             >
-              <BrainCircuit size={15} /> AI Assist
+              <BrainCircuit size={15} /> <span className="hide-sm">AI Assist</span>
             </button>
 
             {/* Connection status */}
@@ -229,12 +233,12 @@ export const MainLayout: React.FC<Props> = ({ children }) => {
             {/* Role chip */}
             <div className="header-role-chip">
               <UserCheck size={15} />
-              {ROLE_LABELS[activeRole]}
+              <span className="hide-sm">{ROLE_LABELS[activeRole]}</span>
             </div>
 
             {/* Logout */}
             <button className="header-logout-btn" onClick={logoutUser}>
-              <LogOut size={15} /> Sign Out
+              <LogOut size={15} /> <span className="hide-sm">Sign Out</span>
             </button>
           </div>
 
@@ -275,9 +279,22 @@ export const MainLayout: React.FC<Props> = ({ children }) => {
         </header>
 
         {/* Main scrollable content */}
-        <main style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: '24px 32px 32px 32px' }}>
+        <main className="main-scroll" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
           <div className="fade-in" style={{ maxWidth: 1600, margin: '0 auto', width: '100%' }}>{children}</div>
         </main>
+      </div>
+
+      {/* Action feedback toasts */}
+      <div style={{ position: 'fixed', right: 20, bottom: 20, zIndex: 9999, display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 380 }}>
+        {toasts.map((t) => (
+          <div key={t.id} role="status" onClick={() => dismissToast(t.id)}
+            style={{ cursor: 'pointer', padding: '11px 14px', borderRadius: 10, fontSize: 13, fontWeight: 600, lineHeight: 1.4, boxShadow: '0 8px 24px rgba(15,23,42,.18)',
+              color: t.type === 'error' ? '#991B1B' : t.type === 'success' ? '#166534' : '#1E3A8A',
+              background: t.type === 'error' ? '#FEF2F2' : t.type === 'success' ? '#F0FDF4' : '#EFF6FF',
+              border: `1px solid ${t.type === 'error' ? '#FECACA' : t.type === 'success' ? '#BBF7D0' : '#BFDBFE'}` }}>
+            {t.text}
+          </div>
+        ))}
       </div>
 
       {/* AI Chatbot */}

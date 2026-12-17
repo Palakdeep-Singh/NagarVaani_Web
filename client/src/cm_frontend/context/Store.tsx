@@ -31,7 +31,10 @@ interface DashboardContextType {
   setActiveDepartment: (dept: 'Education & Schools' | 'Public Health' | 'PWD & Infrastructure') => void;
   setActiveTab: (tab: string) => void;
   addComplaint: (complaint: Omit<Complaint, 'id' | 'dateFiled' | 'timeline'>) => void;
-  updateComplaintStatus: (id: string, status: ComplaintStatus, remarkText?: string, actor?: string) => void;
+  updateComplaintStatus: (id: string, status: ComplaintStatus, remarkText?: string, actor?: string, opts?: { silent?: boolean }) => void;
+  toasts: Toast[];
+  showToast: (text: string, type?: Toast['type']) => void;
+  dismissToast: (id: string) => void;
   addMessage: (content: string, receiverRole: string) => void;
   approveFile: (fileId: string, remarkText: string) => void;
   rejectFile: (fileId: string, remarkText: string) => void;
@@ -47,9 +50,11 @@ interface DashboardContextType {
   /** districts that exist in the current data set, busiest first */
   districtList: string[];
   notifications: LiveNotification[];
-  refreshLive: () => void;
+  refreshLive: () => Promise<boolean>;
   loginWithServer: (username: string, password: string) => Promise<boolean>;
 }
+
+export interface Toast { id: string; text: string; type: 'success' | 'error' | 'info' }
 
 export interface LiveNotification {
   id: string;
@@ -787,6 +792,14 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   }, []);
 
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const dismissToast = useCallback((id: string) => setToasts((p) => p.filter((t) => t.id !== id)), []);
+  const showToast = useCallback((text: string, type: Toast['type'] = 'info') => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setToasts((p) => [...p, { id, text, type }].slice(-4));
+    setTimeout(() => setToasts((p) => p.filter((t) => t.id !== id)), type === 'error' ? 7000 : 4000);
+  }, []);
+
   const pushNotification = useCallback((n: Omit<LiveNotification, 'id' | 'time' | 'unread'>) => {
     const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     setNotifications((prev) => [{ ...n, id: `${Date.now()}-${Math.random()}`, time, unread: true }, ...prev].slice(0, 25));
@@ -798,10 +811,12 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setComplaints(list);
       liveRef.current = true;
       setConnection('live');
+      return true;
     } catch (err: any) {
       if (err?.status === 401 || err?.status === 403) live.clearToken();
       liveRef.current = false;
       setConnection('offline');
+      return false;
     }
   }, []);
 
@@ -927,7 +942,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     );
   };
 
-  const updateComplaintStatus = (id: string, status: ComplaintStatus, remarkText?: string, actor?: string) => {
+  const updateComplaintStatus = (id: string, status: ComplaintStatus, remarkText?: string, actor?: string, opts?: { silent?: boolean }) => {
     const todayStr = new Date().toISOString().split('T')[0];
     const targetComplaint = complaints.find(c => c.id === id);
     if (!targetComplaint) return;
@@ -935,8 +950,14 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     if (liveRef.current) {
       live.patchComplaint(id, { status, remark: remarkText, actor: actor || getRoleLabel(currentUser) })
-        .then((r) => upsertComplaint(r.complaint))
-        .catch((err) => { console.error('Status update failed:', err); refreshLive(); });
+        .then((r) => { upsertComplaint(r.complaint); if (!opts?.silent) showToast(`${id} marked ${status} — saved to the live database`, 'success'); })
+        .catch((err) => {
+          console.error('Status update failed:', err);
+          showToast(`Could not update ${id}: ${err?.message || 'server unreachable'}`, 'error');
+          refreshLive();
+        });
+    } else if (!opts?.silent) {
+      showToast(`${id} marked ${status} in demo mode only — not connected to the live database`, 'info');
     }
 
     setComplaints((prevComplaints) =>
@@ -1128,7 +1149,12 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // Obtain a server session in the background; the dashboard switches to live data when it arrives
       live.dashLogin(userKey, password)
         .then((r) => { live.setToken(r.token); setTokenVersion((v) => v + 1); })
-        .catch(() => { live.clearToken(); setConnection('offline'); });
+        .catch((err) => {
+          live.clearToken(); setConnection('offline');
+          showToast(err?.status === 401 || err?.status === 403
+            ? 'Signed in with demo data only: the server does not accept demo accounts. Use a government email account for live data.'
+            : 'Server not reachable — showing demo data. It may be waking up; use Force Sync to retry.', 'info');
+        });
       setCurrentUser(account.profile);
       localStorage.setItem('nagarvaani_user', JSON.stringify(account.profile));
       
@@ -1247,6 +1273,9 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setActiveTab,
         addComplaint,
         updateComplaintStatus,
+        toasts,
+        showToast,
+        dismissToast,
         addMessage,
         approveFile,
         rejectFile,
