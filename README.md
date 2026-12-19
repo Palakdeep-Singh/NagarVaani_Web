@@ -13,9 +13,11 @@ A comprehensive administrative and citizen grievance management ecosystem for th
 ```
 nagarvaani/
 ├── server/             # Backend API (Express, Socket.IO, Supabase)
-├── client/             # Admin & Nodal Agency Client (React + Vite)
-├── CM_Frontend/        # Chief Minister's Executive Dashboard (React + Vite, Tailwind CSS)
-├── calling-system.zip  # Standalone calling module package
+├── client/             # Citizen app + CM / DM / department dashboards (React + Vite)
+│   └── src/cm_frontend #   the CM / DM / department-head dashboards
+├── EM_Dashboard/       # Election-management dashboards
+├── NagarVaani_System/  # WhatsApp bot (Python)
+├── lib/                # Flutter app
 └── README.md
 ```
 
@@ -64,21 +66,10 @@ nagarvaani/
    npm run dev
    ```
 
-### 3. CM Dashboard Setup
-1. Navigate to the CM Dashboard folder:
-   ```bash
-   cd CM_Frontend
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Start the dev server:
-   ```bash
-   npm run dev
-   ```
-   *(By default, this will run on `http://localhost:5174` if `http://localhost:5173` is occupied by the Admin client).*
-
+### 3. Dashboards (CM / DM / department heads)
+The dashboards are part of the client (`client/src/cm_frontend`) — there is nothing extra to run.
+Open the client and choose the officer portal. Sign in with the official email and password of an account
+in the `admins` table (see `server/sql/dashboard_accounts.sql`).
 ---
 
 ## 🛡️ Key Features

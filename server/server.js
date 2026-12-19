@@ -22,6 +22,15 @@ server.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
   console.log(`🔗 Socket.IO realtime (dashboards, chat, calls) on the same port`);
   warmDashboardCache();
+
+  // Keep-alive: Render's free tier sleeps after ~15 min without inbound traffic.
+  // Hitting our own public URL counts as traffic. (RENDER_EXTERNAL_URL is set by Render.)
+  const selfUrl = process.env.KEEP_ALIVE_URL || process.env.RENDER_EXTERNAL_URL;
+  if (selfUrl) {
+    const ping = () => fetch(`${selfUrl.replace(/\/$/, '')}/api/auth/config`).catch(() => {});
+    setInterval(ping, 9 * 60 * 1000).unref();
+    console.log(`💓 Keep-alive pinging ${selfUrl} every 9 minutes`);
+  }
 });
 
 server.on('error', (err) => {

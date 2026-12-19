@@ -39,3 +39,6 @@ __pycache__/
 *.bin
 *.pt
 *.onnx
+
+# Editor / OS caches
+.vs/

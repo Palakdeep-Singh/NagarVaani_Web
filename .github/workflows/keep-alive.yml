@@ -1,0 +1,25 @@
+# Keeps the free Render web service awake (it sleeps after ~15 minutes without traffic).
+# Pings the API every 10 minutes. Change SERVER_URL if the Render service URL changes.
+name: keep-alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping server
+        env:
+          SERVER_URL: https://nagarvaani-server.onrender.com
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 60 "$SERVER_URL/api/auth/config" || echo 000)
+            echo "attempt $i -> HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 20
+          done
+          exit 1
